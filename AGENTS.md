@@ -167,6 +167,7 @@ Contrato mínimo (`contract.js`):
 - `formatSelector()` → string para `yt-dlp -f`
 - `extraArgs()` → `string[]`
 - Opcional: `analyzeMeta`, `normalizeUrl`, `resolveSource`, `resolveCaption`, `listMediaChoices`, `fetchFallbackMedia`
+- Si el fallback trae pistas separadas, `fetchFallbackMedia` devuelve `directUrl` para el vídeo y `audioUrl` para el audio. El pipeline las une y valida la pista de vídeo antes de entregar el archivo.
 
 Registry: `PROVIDERS` en `providers/index.js`.  
 **Regla:** si algo solo aplica a un sitio, va al módulo del provider.

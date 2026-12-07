@@ -515,9 +515,9 @@ function isYoutubeUrl(url) {
   );
 }
 
-/** Age-gate, bot-check, login wall — all trigger cookieless fallback. */
-function isYoutubeAuthWallError(err) {
-  return /Sign in to confirm you.?re not a bot|Sign in to confirm your age|confirm you.?re not a bot|inappropriate for some users|age-restricted|LOGIN_REQUIRED|Use --cookies|bot check|not a bot\. This helps protect/i.test(
+/** YouTube can fail at download time even when yt-dlp successfully read metadata. */
+function isYoutubeFallbackError(err) {
+  return /Sign in to confirm you.?re not a bot|Sign in to confirm your age|confirm you.?re not a bot|inappropriate for some users|age-restricted|LOGIN_REQUIRED|Use --cookies|bot check|not a bot\. This helps protect|the page needs to be reloaded/i.test(
     String((err && err.message) || err || '')
   );
 }
@@ -569,19 +569,40 @@ async function downloadViaFallbackCandidates({
     if (fb.durationSeconds != null) {
       assertDuration({ duration: fb.durationSeconds }, durationCap);
     }
-    const rawPath = fallbackDestPath(jobDir, jobId, fb);
+    const rawPath = fb.audioUrl ? path.join(jobDir, `${jobId}.mkv`) : fallbackDestPath(jobDir, jobId, fb);
+    const videoPath = fb.audioUrl ? path.join(jobDir, `${jobId}-video`) : rawPath;
+    const audioPath = path.join(jobDir, `${jobId}-audio`);
     try {
       console.log(
         `[${platform}] fallback candidate ${attempt + 1}: ${String(fb.directUrl).slice(0, 64)}…`
       );
       await downloadDirectUrl(
         fb.directUrl,
-        rawPath,
+        videoPath,
         (dlPct) => {
-          onProgress(mapRange(dlPct, 8, 72), 'download');
+          onProgress(mapRange(dlPct, 8, fb.audioUrl ? 60 : 72), 'download');
         },
         fb.requestHeaders || null
       );
+      if (fb.audioUrl) {
+        await downloadDirectUrl(
+          fb.audioUrl,
+          audioPath,
+          (dlPct) => onProgress(mapRange(dlPct, 60, 71), 'download'),
+          fb.requestHeaders || null
+        );
+        await run(
+          'ffmpeg',
+          [
+            '-y', '-i', videoPath, '-i', audioPath,
+            '-map', '0:V:0', '-map', '1:a:0', '-c', 'copy', rawPath,
+          ],
+          { timeoutMs: 60000, rollingBuffer: true }
+        );
+      }
+      if (!isImagePath(rawPath) && fb.mediaKind !== 'image' && fb.mediaKind !== 'photo') {
+        await probeDuration(rawPath);
+      }
       return { fb, rawPath };
     } catch (err) {
       lastErr = err;
@@ -590,6 +611,11 @@ async function downloadViaFallbackCandidates({
         fs.rmSync(rawPath, { force: true });
       } catch {
         // ignore
+      }
+    } finally {
+      if (fb.audioUrl) {
+        await fs.promises.rm(videoPath, { force: true }).catch(() => {});
+        await fs.promises.rm(audioPath, { force: true }).catch(() => {});
       }
     }
   }
@@ -619,12 +645,6 @@ async function runYtdlpVideoPipeline({
   if (downloadOptions.mediaKind !== 'photo') {
     try {
       meta = await fetchMetadata(resolvedUrl, config, provider, downloadOptions);
-      preDuration = assertDuration(meta, durationCap);
-      if (preDuration != null) {
-        console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
-      } else {
-        console.log(`[${platform}] duration missing in metadata; will verify after download`);
-      }
     } catch (err) {
       if (typeof provider.fetchFallbackMedia !== 'function') throw err;
       console.warn(`[${platform}] yt-dlp metadata failed, trying fallback: ${err.message || err}`);
@@ -632,6 +652,14 @@ async function runYtdlpVideoPipeline({
       usedFallback = { _pendingCandidates: true, title: 'media', id: jobId };
       meta = { title: 'media', id: jobId };
       fallbackAnalysis = {};
+    }
+    if (!usedFallback) {
+      preDuration = assertDuration(meta, durationCap);
+      if (preDuration != null) {
+        console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
+      } else {
+        console.log(`[${platform}] duration missing in metadata; will verify after download`);
+      }
     }
   } else {
     console.log(`[${platform}] photo item — skipping video duration check`);
@@ -732,7 +760,7 @@ async function runYtdlpVideoPipeline({
         }
       } else if (
         typeof provider.fetchFallbackMedia === 'function' &&
-        (!youtubeish || isYoutubeAuthWallError(err) || isYoutubeStream403Error(err))
+        (!youtubeish || isYoutubeFallbackError(err))
       ) {
         console.warn(`[${platform}] yt-dlp download failed, trying fallback: ${err.message || err}`);
         const got = await downloadViaFallbackCandidates({

@@ -87,71 +87,55 @@ function extractVideoId(rawUrl) {
   return null;
 }
 
-function pickBestUrlFromFormats(formats) {
-  if (!Array.isArray(formats) || !formats.length) return null;
-  const withUrl = formats.filter((f) => f && typeof f.url === 'string' && f.url.startsWith('http'));
-  if (!withUrl.length) return null;
+function pickFallbackStreams(formats) {
+  const available = formats.filter((format) => /^https?:\/\//i.test(format?.url));
+  const mime = (format) => format.mimeType || format.type || '';
+  const codecs = (format) => `${mime(format)} ${format.codec || ''}`;
+  const isAvc = (format) => /\b(?:avc[13]|h264)\b/i.test(codecs(format));
+  const isAac = (format) => /\b(?:mp4a|aac)\b/i.test(codecs(format));
+  const height = (format) => Number(format.height) || parseInt(format.qualityLabel || format.quality, 10) || 0;
+  const videos = available
+    .filter((format) => /^video\//i.test(mime(format)))
+    .sort((a, b) => Number(isAvc(b)) - Number(isAvc(a)) || height(b) - height(a));
 
-  // Prefer progressive muxed MP4 (has both video+audio itags historically, or mime contains video/mp4 with audio)
-  const progressive = withUrl
-    .filter((f) => {
-      const mime = String(f.mimeType || f.type || '');
-      const hasAudio =
-        f.audioQuality ||
-        f.audioSampleRate ||
-        /audio/i.test(mime) ||
-        (!f.height && !f.width && f.bitrate);
-      const isVideo = /video\//i.test(mime) || f.height || f.qualityLabel || f.itag;
-      // YouTube "formats" (non-adaptive) are muxed
-      return (f.qualityLabel || f.quality) && isVideo && (hasAudio || !f.approxDurationMs || f.audioChannels);
-    })
-    .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0));
+  const muxed = videos.find((format) => format.muxed || /\b(?:mp4a|aac|opus|vorbis)\b/i.test(codecs(format)));
+  if (muxed) return { directUrl: muxed.url };
 
-  const muxed = withUrl
-    .filter((f) => {
-      const mime = String(f.mimeType || f.type || '');
-      // classic progressive: video/mp4 with codecs including avc1 AND mp4a
-      return /video\/mp4/i.test(mime) && /mp4a|aac|audio/i.test(mime);
-    })
-    .sort((a, b) => (Number(b.height) || Number(b.bitrate) || 0) - (Number(a.height) || Number(a.bitrate) || 0));
-
-  const pick = muxed[0] || progressive[0] || withUrl.find((f) => /video\/mp4/i.test(String(f.mimeType || f.type || ''))) || withUrl[0];
-  return pick ? pick.url : null;
+  const audio = available
+    .filter((format) => /^audio\//i.test(mime(format)))
+    .sort((a, b) =>
+      Number(Boolean(b.audioTrack?.audioIsDefault)) - Number(Boolean(a.audioTrack?.audioIsDefault)) ||
+      Number(isAac(b)) - Number(isAac(a)) ||
+      (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0)
+    )[0];
+  if (!videos.length || !audio) return null;
+  return { directUrl: videos[0].url, audioUrl: audio.url };
 }
 
 function pickFromPipedOrInvidious(payload) {
   if (!payload || typeof payload !== 'object') return null;
 
-  // Piped
   if (Array.isArray(payload.videoStreams) || Array.isArray(payload.audioStreams)) {
-    const videos = (payload.videoStreams || []).filter((s) => s.url && !s.videoOnly);
-    const combined = videos.length
-      ? videos
-      : (payload.videoStreams || []).filter((s) => s.url);
-    combined.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0));
-    if (combined[0]?.url) {
+    const streams = pickFallbackStreams([
+      ...(payload.videoStreams || []).map((s) => ({ ...s, muxed: s.videoOnly === false })),
+      ...(payload.audioStreams || []),
+    ]);
+    if (streams) {
       return {
-        directUrl: combined[0].url,
+        ...streams,
         title: payload.title || 'youtube',
         durationSeconds: Number.isFinite(Number(payload.duration)) ? Number(payload.duration) : null,
       };
     }
   }
 
-  // Invidious
-  const streams = [...(payload.formatStreams || []), ...(payload.adaptiveFormats || [])];
-  const url = pickBestUrlFromFormats(
-    streams.map((s) => ({
-      url: s.url,
-      mimeType: s.type || s.mimeType,
-      height: s.height || (s.qualityLabel && parseInt(s.qualityLabel, 10)),
-      qualityLabel: s.qualityLabel,
-      bitrate: s.bitrate,
-    }))
-  );
-  if (!url) return null;
+  const streams = pickFallbackStreams([
+    ...(payload.formatStreams || []).map((s) => ({ ...s, muxed: true })),
+    ...(payload.adaptiveFormats || []),
+  ]);
+  if (!streams) return null;
   return {
-    directUrl: url,
+    ...streams,
     title: payload.title || 'youtube',
     durationSeconds: Number.isFinite(Number(payload.lengthSeconds))
       ? Number(payload.lengthSeconds)
@@ -199,25 +183,24 @@ async function innertubePlayer(videoId, client) {
   return res.json();
 }
 
-async function tryInnertube(videoId) {
+async function tryInnertube(videoId, skip) {
   for (const client of INNERTUBE_CLIENTS) {
     try {
       const j = await innertubePlayer(videoId, client);
       if (!j) continue;
       const status = j.playabilityStatus && j.playabilityStatus.status;
-      const formats = [
-        ...(j.streamingData?.formats || []),
+      const streams = pickFallbackStreams([
+        ...(j.streamingData?.formats || []).map((format) => ({ ...format, muxed: true })),
         ...(j.streamingData?.adaptiveFormats || []),
-      ];
-      const directUrl = pickBestUrlFromFormats(formats);
-      if (directUrl && (status === 'OK' || status === 'LIVE_STREAM_OFFLINE' || !status)) {
+      ]);
+      if (streams && !skip.has(streams.directUrl) && (status === 'OK' || status === 'LIVE_STREAM_OFFLINE' || !status)) {
         const title =
           j.videoDetails?.title ||
           j.microformat?.playerMicroformatRenderer?.title?.simpleText ||
           'youtube';
         const duration = Number(j.videoDetails?.lengthSeconds);
         return {
-          directUrl,
+          ...streams,
           title,
           id: videoId,
           durationSeconds: Number.isFinite(duration) ? duration : null,
@@ -234,7 +217,7 @@ async function tryInnertube(videoId) {
   return null;
 }
 
-async function tryFrontends(videoId) {
+async function tryFrontends(videoId, skip) {
   for (const build of FRONTEND_APIS) {
     const url = build(videoId);
     try {
@@ -248,7 +231,7 @@ async function tryFrontends(videoId) {
       const payload = JSON.parse(text);
       if (payload.error) continue;
       const picked = pickFromPipedOrInvidious(payload);
-      if (picked?.directUrl) {
+      if (picked && !skip.has(picked.directUrl)) {
         return {
           ...picked,
           id: videoId,
@@ -431,68 +414,11 @@ const provider = {
       if (hit) return hit;
     }
 
-    // Innertube: try each client separately so skipUrls can advance.
-    for (const client of INNERTUBE_CLIENTS) {
-      try {
-        const j = await innertubePlayer(videoId, client);
-        if (!j) continue;
-        const status = j.playabilityStatus && j.playabilityStatus.status;
-        const formats = [
-          ...(j.streamingData?.formats || []),
-          ...(j.streamingData?.adaptiveFormats || []),
-        ];
-        const directUrl = pickBestUrlFromFormats(formats);
-        if (directUrl && (status === 'OK' || status === 'LIVE_STREAM_OFFLINE' || !status)) {
-          const hit = take({
-            directUrl,
-            title:
-              j.videoDetails?.title ||
-              j.microformat?.playerMicroformatRenderer?.title?.simpleText ||
-              'youtube',
-            id: videoId,
-            durationSeconds: Number.isFinite(Number(j.videoDetails?.lengthSeconds))
-              ? Number(j.videoDetails.lengthSeconds)
-              : null,
-            requestHeaders: {
-              Referer: 'https://www.youtube.com/',
-              'User-Agent': UA,
-            },
-          });
-          if (hit) return hit;
-        }
-      } catch {
-        // next client
-      }
-    }
+    const fromInnertube = await tryInnertube(videoId, skip);
+    if (fromInnertube) return fromInnertube;
 
-    for (const build of FRONTEND_APIS) {
-      const url = build(videoId);
-      try {
-        const res = await fetch(url, {
-          headers: { Accept: 'application/json', 'User-Agent': UA },
-          signal: AbortSignal.timeout(12000),
-        });
-        if (!res.ok) continue;
-        const text = await res.text();
-        if (!text || text[0] !== '{') continue;
-        const payload = JSON.parse(text);
-        if (payload.error) continue;
-        const picked = pickFromPipedOrInvidious(payload);
-        if (picked?.directUrl) {
-          const hit = take({
-            ...picked,
-            id: videoId,
-            requestHeaders: {
-              Referer: 'https://www.youtube.com/',
-              'User-Agent': UA,
-            },
-          });
-          if (hit) return hit;
-        }
-      } catch {
-        // next
-      }
-    }
+    const fromFrontend = await tryFrontends(videoId, skip);
+    if (fromFrontend) return fromFrontend;
 
     const fromRockstar = await tryRockstarByTitle(videoId);
     if (fromRockstar) {
@@ -501,7 +427,7 @@ const provider = {
     }
 
     throw new Error(
-      'YouTube bloquea este vídeo (bot/edad) y no hay fuente alternativa pública.'
+      'No se encontró una fuente alternativa de YouTube con vídeo y audio.'
     );
   },
 };
@@ -510,6 +436,6 @@ module.exports = provider;
 module.exports.matchesHost = (host) => matchesHost(provider, host);
 module.exports._test = {
   extractVideoId,
-  pickBestUrlFromFormats,
+  pickFallbackStreams,
   OFFICIAL_CDN_BY_ID,
 };

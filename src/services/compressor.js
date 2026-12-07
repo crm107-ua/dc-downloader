@@ -96,64 +96,52 @@ function run(command, args, options = {}) {
   });
 }
 
-async function probeDuration(filePath) {
+async function probeVideo(filePath) {
   const { stdout } = await run(
     'ffprobe',
     [
       '-v',
       'error',
       '-show_entries',
-      'format=duration',
+      'format=duration,format_name:stream=codec_type,codec_name,pix_fmt,sample_aspect_ratio,width,height:stream_disposition=attached_pic',
       '-of',
-      'default=noprint_wrappers=1:nokey=1',
+      'json',
       filePath,
     ],
     { timeoutMs: 20000 }
   );
-  const duration = Number(stdout.trim());
+  const { streams, format } = JSON.parse(stdout);
+  const video = streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+  if (!video?.width || !video?.height) {
+    throw new Error('El archivo descargado no contiene una pista de vídeo válida.');
+  }
+  const duration = Number(format.duration);
   if (!Number.isFinite(duration) || duration <= 0) {
     throw new Error('No se pudo leer la duración del video.');
   }
+  const audio = streams.find((stream) => stream.codec_type === 'audio');
+  const safeToCopy =
+    video.codec_name === 'h264' &&
+    video.pix_fmt === 'yuv420p' &&
+    (!video.sample_aspect_ratio || ['N/A', '0:1', '1:1'].includes(video.sample_aspect_ratio)) &&
+    (!audio || audio.codec_name === 'aac');
+  return { duration, safeToCopy, isMp4: format.format_name.split(',').includes('mp4') };
+}
+
+async function probeDuration(filePath) {
+  const { duration } = await probeVideo(filePath);
   return duration;
 }
 
-/**
- * True when the file already has Discord-safe video (H.264/AVC), square pixels (SAR 1:1),
- * or is video-less. VP9/AV1 freezes after `-c copy`; non-1 SAR makes Discord show a tiny frame.
- */
-async function isDiscordSafeContainer(filePath) {
-  try {
-    const { stdout } = await run(
-      'ffprobe',
-      [
-        '-v',
-        'error',
-        '-select_streams',
-        'v:0',
-        '-show_entries',
-        'stream=codec_name,sample_aspect_ratio',
-        '-of',
-        'csv=p=0',
-        filePath,
-      ],
-      { timeoutMs: 20000 }
-    );
-    const line = String(stdout || '').trim().split(/\r?\n/)[0] || '';
-    if (!line) return true; // no video stream (photo path, etc.)
-    const [codecRaw, sarRaw] = line.split(',');
-    const codec = String(codecRaw || '').toLowerCase();
-    if (!(codec === 'h264' || codec === 'avc1' || codec.startsWith('avc'))) {
-      return false;
-    }
-    const sar = String(sarRaw || '').trim();
-    // N/A / 0:1 / 1:1 are fine; anything else is anamorphic → re-encode with setsar=1
-    if (sar && sar !== 'N/A' && sar !== '0:1' && sar !== '1:1') {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+const MAP_VIDEO_AND_AUDIO = ['-map', '0:V:0', '-map', '0:a:0?'];
+
+async function remuxVideo(inputPath, outputPath) {
+  await run(
+    'ffmpeg',
+    ['-y', '-i', inputPath, ...MAP_VIDEO_AND_AUDIO, '-c', 'copy', '-movflags', '+faststart', outputPath],
+    { timeoutMs: 60000 }
+  );
+  return fs.statSync(outputPath).size;
 }
 
 function parseTimestampToSeconds(value) {
@@ -325,39 +313,20 @@ function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
  */
 async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, options = {}) {
   const qualityMode = normalizeQualityMode(options.qualityMode);
-  const duration = await probeDuration(inputPath);
+  const { duration, safeToCopy } = await probeVideo(inputPath);
   const inputSize = fs.statSync(inputPath).size;
 
-  if (inputSize <= maxBytes) {
+  if (safeToCopy && inputSize <= maxBytes) {
     if (typeof onProgress === 'function') onProgress(15, { attempt: 1, attempts: 1 });
-    const safeCopy = await isDiscordSafeContainer(inputPath);
-    if (safeCopy) {
-      try {
-        await run(
-          'ffmpeg',
-          ['-y', '-i', inputPath, '-c', 'copy', '-movflags', '+faststart', outputPath],
-          { timeoutMs: 60000 }
-        );
-        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size <= maxBytes) {
-          if (typeof onProgress === 'function') onProgress(100, { attempt: 1, attempts: 1 });
-          return {
-            outputPath,
-            sizeBytes: fs.statSync(outputPath).size,
-            durationSeconds: duration,
-          };
-        }
-      } catch {
-        // Fall through to copy/re-encode
+    try {
+      const sizeBytes = await remuxVideo(inputPath, outputPath);
+      if (sizeBytes <= maxBytes) {
+        if (typeof onProgress === 'function') onProgress(100, { attempt: 1, attempts: 1 });
+        return { outputPath, sizeBytes, durationSeconds: duration };
       }
-      fs.copyFileSync(inputPath, outputPath);
-      if (typeof onProgress === 'function') onProgress(100, { attempt: 1, attempts: 1 });
-      return {
-        outputPath,
-        sizeBytes: fs.statSync(outputPath).size,
-        durationSeconds: duration,
-      };
+    } catch {
+      // Re-encode if FFmpeg could not remux the source.
     }
-    // Non-H.264 under the size cap still needs a Discord-safe re-encode (VP9/AV1 freeze).
   }
 
   // Use almost the full Discord cap; leave a tiny safety margin
@@ -423,6 +392,8 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
             '0',
             '-i',
             inputPath,
+            '-map',
+            '0:V:0',
             ...commonVideo,
             '-pass',
             '1',
@@ -452,6 +423,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
             '0',
             '-i',
             inputPath,
+            ...MAP_VIDEO_AND_AUDIO,
             ...commonVideo,
             '-pass',
             '2',
@@ -496,6 +468,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
             '0',
             '-i',
             inputPath,
+            ...MAP_VIDEO_AND_AUDIO,
             ...commonVideo,
             '-c:a',
             'aac',
@@ -557,25 +530,31 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
 /**
  * Prepare a video for Discord link-player / R2 hosting: H.264 + AAC.
  * Discord only reliably unfurls playable MP4s around ~100–250 MB from external URLs.
- * - Already safe and ≤200 MB → upload as-is (fast + max source quality)
+ * - Safe streams under the cap → keep the source quality in MP4
  * - Larger → encode 1080p CRF-ish bitrate for a Discord-friendly ~200 MB cap
  */
 async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
-  const duration = await probeDuration(inputPath);
-  const safe = await isDiscordSafeContainer(inputPath);
+  const { duration, safeToCopy, isMp4 } = await probeVideo(inputPath);
   const inputSize = fs.statSync(inputPath).size;
   // Discord unfurls ~100–350 MB external MP4s reliably; skip slow re-encode when possible.
   const DISCORD_PLAYABLE_BYTES = 350 * 1024 * 1024;
 
-  if (safe && inputSize <= DISCORD_PLAYABLE_BYTES) {
-    if (typeof onProgress === 'function') onProgress(100);
-    return {
-      outputPath: inputPath,
-      sizeBytes: inputSize,
-      durationSeconds: duration,
-      remuxed: false,
-      skipped: true,
-    };
+  if (safeToCopy && inputSize <= DISCORD_PLAYABLE_BYTES) {
+    try {
+      const sizeBytes = isMp4 ? inputSize : await remuxVideo(inputPath, outputPath);
+      if (sizeBytes <= DISCORD_PLAYABLE_BYTES) {
+        if (typeof onProgress === 'function') onProgress(100);
+        return {
+          outputPath: isMp4 ? inputPath : outputPath,
+          sizeBytes,
+          durationSeconds: duration,
+          remuxed: !isMp4,
+          skipped: isMp4,
+        };
+      }
+    } catch {
+      // Re-encode if FFmpeg could not remux the source.
+    }
   }
 
   const dur = Math.max(1, Number(duration) || 1);
@@ -596,6 +575,7 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
       '0',
       '-i',
       inputPath,
+      ...MAP_VIDEO_AND_AUDIO,
       '-vf',
       `scale='min(${maxH},iw)':'min(${maxH},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,setsar=1,format=yuv420p`,
       '-c:v',

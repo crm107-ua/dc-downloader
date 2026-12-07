@@ -13,7 +13,8 @@
  *   listMediaChoices(url, ctx) optional async — detect carousels / multi-item posts
  *                     returns { isCarousel, title?, items: [{ index, id, kind, label }] }
  *   fetchFallbackMedia(url) optional async — direct CDN URL when yt-dlp cannot access the post
- *                     returns { directUrl, title, id?, durationSeconds?, hadWatermarkOnly? }
+ *                     returns { directUrl, title, audioUrl?, id?, durationSeconds?, hadWatermarkOnly? }
+ *                     If audioUrl is set, directUrl is the video track and both share requestHeaders.
  *   resolveSource(url, ctx) optional async — rewrite URL before metadata/download
  *                     (e.g. Spotify track → YouTube music video). ctx includes { run }.
  *                     returns { sourceUrl, title?, forceAttachment?, downloadMode?, formatProviderId? }

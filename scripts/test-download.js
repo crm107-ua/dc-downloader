@@ -27,6 +27,10 @@ const FIXTURES = [
     url: 'https://youtu.be/AjSKT5ovuIs?is=Hk7moJ7RK_9P2P7l',
   },
   {
+    name: 'youtube-adaptive-short',
+    url: 'https://www.youtube.com/watch?v=kU0QJNK345o',
+  },
+  {
     name: 'tiktok',
     url: 'https://www.tiktok.com/@closepop/video/7653496247508028694',
   },

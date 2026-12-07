@@ -19,7 +19,7 @@ Contrato documentado en [`src/providers/contract.js`](../src/providers/contract.
 | `listMediaChoices(url, ctx)` | No | Carruseles → items `{ index, kind, label }` |
 | `resolveSource(url, ctx)` | No | Reescribe URL (Spotify → YouTube MV) |
 | `resolveCaption(url, meta)` | No | Texto completo para `/video descripcion` |
-| `fetchFallbackMedia(url)` | No | CDN / índice público si yt-dlp falla |
+| `fetchFallbackMedia(url)` | No | CDN / índice público si yt-dlp falla. Si la fuente separa las pistas, devuelve el vídeo en `directUrl` y el audio en `audioUrl`. |
 
 Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `supportedLabels*`.
 
@@ -33,7 +33,7 @@ Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `suppor
 |------------|--------------|--------|-------|
 | **X / Twitter** | `x.com`, `twitter.com` | `FAST_FORMAT` ≤1080p H.264 | Caption vía fxtwitter; cookies opcionales |
 | **Reddit** | `reddit.com`, `old.reddit.com`, `redd.it` (posts y `/s/`) | Preferir **DASH/HLS** (vídeo+audio); CMAF suele ser **solo vídeo** | `fetchFallbackMedia` si JSON anti-bot / 403 `i.redd.it`; no pedir cookies al usuario |
-| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | `YOUTUBE_FORMAT` AVC+M4A | Age-gate / bot-check → `fetchFallbackMedia`; `-N 1` en auth-wall |
+| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | `YOUTUBE_FORMAT` AVC+M4A | Age-gate / bot-check → `fetchFallbackMedia`, que prefiere vídeo con audio integrado y combina las pistas adaptativas si vienen separadas. |
 | **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies |
 | **Instagram** | `instagram.com`, `instagr.am` | Progressive `3/2/1` H.264 (no DASH VP9) | Carruseles → Select Menu; rate-limit / Restricted / login → soft-fail carrusel + `fetchFallbackMedia` (downloadgram/instasave, reintentos) |
 | **Facebook** | `facebook.com`, `fb.watch` | `hd/sd` progressive | `normalizeUrl` unifica reel/watch |

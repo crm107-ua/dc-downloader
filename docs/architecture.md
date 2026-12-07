@@ -71,7 +71,7 @@ Usuario Discord
 4. **Cola** — `jobQueue.enqueue`; si `position >= 1`, UI “En cola”.
 5. **Metadatos** — yt-dlp (o fallback del provider) → duración ≤ `MAX_DURATION_SECONDS` **antes** de bajar (omitido en fotos).
 6. **Descarga** — `-f` del provider o `fetchFallbackMedia` → `TEMP_DIR/<uuid>/`.
-7. **Compresión o R2** — ≤5 min (o Spotify `forceAttachment`): FFmpeg ≤ `MAX_FILE_SIZE_MB`. >5 min con R2: upload HQ + URL.
+7. **Compresión o R2** — FFprobe comprueba que la descarga contiene una pista de vídeo real. Hasta 5 min (o Spotify `forceAttachment`), FFmpeg genera un MP4 dentro de `MAX_FILE_SIZE_MB`. Por encima de 5 min con R2, se prepara el MP4 para subirlo y enviar su URL.
 8. **Entrega** — borra el reply de progreso; `channel.send` card (± caption) + media (adjunto o enlace; spoiler si aplica).
 9. **Cleanup** — borra el jobDir; barrido oportunista de residuos viejos.
 
