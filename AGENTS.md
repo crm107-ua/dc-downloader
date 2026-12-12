@@ -194,6 +194,8 @@ Tablas y pitfalls: [`docs/providers.md`](docs/providers.md).
 
 - `normalizeQualityMode` → defecto **`auto`**.
 - Perfiles en `buildEncodeAttempts(videoBitrateKbps, qualityMode)`.
+- `auto` empieza en una pasada rápida, comprueba los bytes y la geometría, y recurre a dos pasadas cuando hace falta.
+- `[video] timing` registra la latencia por etapa y `[compress] pass` mide cada pasada de FFmpeg. Los logs de x264 residen en el directorio del job durante el encode.
 - Los perfiles conservan la geometría y ajustan el bitrate. Si un borde tiene longitud impar, el encode H.264 añade un píxel en ese borde para yuv420p.
 - Si el archivo rebasa el límite del adjunto con sus dimensiones originales, el bot puede usar R2 cuando está disponible y el provider admite ese tipo de entrega.
 - Interaction Discord ~15 min → no encolar jobs enormes sin aviso.

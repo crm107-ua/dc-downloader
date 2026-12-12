@@ -13,7 +13,7 @@ Si Discord muestra opciones viejas: reinicia el bot o `npm run register`.
 
 | Valor | Comportamiento |
 |-------|----------------|
-| `auto` | Equilibrado (**defecto** si se omite) |
+| `auto` | Equilibrado (**defecto**). Prueba una pasada rápida y recurre a dos cuando hace falta. |
 | `alta` | Mejor imagen, encode más lento |
 | `rapida` | Encode rápido, menor calidad percibida |
 

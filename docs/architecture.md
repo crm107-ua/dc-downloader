@@ -93,9 +93,11 @@ Usuario Discord
 
 | Modo | Uso |
 |------|-----|
-| `auto` | Defecto; equilibrio calidad/tiempo |
+| `auto` | Defecto. Primera pasada rápida y dos pasadas de respaldo si la salida no cabe o falla. |
 | `alta` | Mejor imagen; encode más lento (multipass si hace falta) |
 | `rapida` | Presets rápidos, una pasada |
+
+El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, compresión, subida a R2 y envío a Discord cuando aplica. Cada registro `[compress] pass` indica el preset, el número de pasada y su duración.
 
 Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAttempts`.
 

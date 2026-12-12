@@ -973,7 +973,7 @@ async function downloadAndPrepare(url, options = {}) {
           path.join(jobDir, `${jobId}-out.mp4`),
           config.maxFileSizeBytes,
           (ratio) => onProgress(mapRange(ratio, 72, 95), 'compress'),
-          { qualityMode }
+          { qualityMode, traceId: options.traceId }
         );
         await onProgress(95, 'compress');
       } catch (err) {

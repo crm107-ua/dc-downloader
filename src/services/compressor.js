@@ -1,7 +1,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const { randomUUID } = require('node:crypto');
 const { YT_DLP_BIN, resolveBin } = require('../utils/bins');
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -227,7 +227,7 @@ function parseFfmpegProgress(chunk, durationSeconds) {
   return null;
 }
 
-function makeProgressHandler(duration, onProgress, passIndex, passCount) {
+function makeProgressHandler(duration, onProgress, passIndex, passCount, details = {}) {
   let buffer = '';
   return (text) => {
     if (typeof onProgress !== 'function') return;
@@ -242,6 +242,7 @@ function makeProgressHandler(duration, onProgress, passIndex, passCount) {
       onProgress(base + (local / 100) * span, {
         attempt: passIndex + 1,
         attempts: passCount,
+        ...details,
       });
     }
   };
@@ -275,6 +276,12 @@ function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
   }
   if (qualityMode === 'auto') {
     return [
+      {
+        videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.96)),
+        preset: 'veryfast',
+        twoPass: false,
+        x264: 'aq-mode=3:ref=2:me=hex:subme=4',
+      },
       {
         videoBitrateKbps,
         preset: 'medium',
@@ -334,6 +341,7 @@ function attachmentSizeError(maxBytes, size) {
  */
 async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, options = {}) {
   const qualityMode = normalizeQualityMode(options.qualityMode);
+  const trace = options.traceId ? ` request=${options.traceId}` : '';
   const source = await probeVideo(inputPath);
   const { duration, safeToCopy, hasAudio } = source;
   const inputSize = fs.statSync(inputPath).size;
@@ -367,7 +375,12 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
   const videoBitrateKbps = Math.max(1, totalBitrateKbps - audioBitrateKbps);
   const attempts = buildEncodeAttempts(videoBitrateKbps, qualityMode);
 
-  const passLogBase = path.join(os.tmpdir(), `dc-dlp-${process.pid}-${Date.now()}`);
+  const passLogBase = path.join(path.dirname(outputPath), `.dc-dlp-${randomUUID()}`);
+  const inputArgs = ['-y', '-threads', '0', '-i', inputPath];
+  const progressArgs = ['-progress', 'pipe:1', '-nostats'];
+  const audioArgs = ['-c:a', 'aac', '-b:a', `${audioBitrateKbps}k`, '-ac', '2', '-ar', '44100'];
+  const totalPasses = attempts.reduce((total, attempt) => total + (attempt.twoPass ? 2 : 1), 0);
+  let passIndex = 0;
   let lastError = null;
   const timeoutFactor = qualityMode === 'rapida' ? 900 : qualityMode === 'auto' ? 1400 : 2000;
   // A three-second VBV buffer can spend the entire byte budget on a short clip.
@@ -381,6 +394,10 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
   for (let i = 0; i < attempts.length; i += 1) {
     const attempt = attempts[i];
     const passlog = `${passLogBase}-${i}`;
+    const passCount = attempt.twoPass ? 2 : 1;
+    const progressDetails = { attempt: i + 1, attempts: attempts.length };
+    const passStartIndex = passIndex;
+    passIndex += passCount;
     const commonVideo = [
       ...geometry.filterArgs,
       '-c:v',
@@ -407,116 +424,47 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       attempt.x264,
     ];
 
+    const encodePass = async (pass, args) => {
+      const start = performance.now();
+      let completed = false;
+      try {
+        await run('ffmpeg', [...inputArgs, ...args], {
+          timeoutMs: attemptTimeoutMs,
+          rollingBuffer: true,
+          onStdout: makeProgressHandler(duration, onProgress, passStartIndex + pass - 1, totalPasses, {
+            ...progressDetails, pass, passCount,
+          }),
+        });
+        completed = true;
+      } finally {
+        console.log(
+          `[compress] pass${trace} quality=${qualityMode} attempt=${i + 1} pass=${pass}/${passCount} ` +
+          `preset=${attempt.preset} elapsedMs=${Math.round(performance.now() - start)} status=${completed ? 'ok' : 'failed'}`
+        );
+      }
+    };
+
     try {
       if (attempt.twoPass) {
-        // Pass 1
-        await run(
-          'ffmpeg',
-          [
-            '-y',
-            '-threads',
-            '0',
-            '-i',
-            inputPath,
-            '-map',
-            '0:V:0',
-            ...commonVideo,
-            '-pass',
-            '1',
-            '-passlogfile',
-            passlog,
-            '-an',
-            '-progress',
-            'pipe:1',
-            '-nostats',
-            '-f',
-            'null',
-            process.platform === 'win32' ? 'NUL' : '/dev/null',
-          ],
-          {
-            timeoutMs: attemptTimeoutMs,
-            rollingBuffer: true,
-            onStdout: makeProgressHandler(duration, onProgress, i * 2, attempts.length * 2),
-          }
-        );
-
-        // Pass 2
-        await run(
-          'ffmpeg',
-          [
-            '-y',
-            '-threads',
-            '0',
-            '-i',
-            inputPath,
-            ...MAP_VIDEO_AND_AUDIO,
-            ...commonVideo,
-            '-pass',
-            '2',
-            '-passlogfile',
-            passlog,
-            '-c:a',
-            'aac',
-            '-b:a',
-            `${audioBitrateKbps}k`,
-            '-ac',
-            '2',
-            '-ar',
-            '44100',
-            '-movflags',
-            '+faststart',
-            '-progress',
-            'pipe:1',
-            '-nostats',
-            outputPath,
-          ],
-          {
-            timeoutMs: attemptTimeoutMs,
-            rollingBuffer: true,
-            onStdout: makeProgressHandler(duration, onProgress, i * 2 + 1, attempts.length * 2),
-          }
-        );
-
-      } else {
-        await run(
-          'ffmpeg',
-          [
-            '-y',
-            '-threads',
-            '0',
-            '-i',
-            inputPath,
-            ...MAP_VIDEO_AND_AUDIO,
-            ...commonVideo,
-            '-c:a',
-            'aac',
-            '-b:a',
-            `${audioBitrateKbps}k`,
-            '-ac',
-            '2',
-            '-ar',
-            '44100',
-            '-movflags',
-            '+faststart',
-            '-progress',
-            'pipe:1',
-            '-nostats',
-            outputPath,
-          ],
-          {
-            timeoutMs: attemptTimeoutMs,
-            rollingBuffer: true,
-            onStdout: makeProgressHandler(duration, onProgress, i, attempts.length),
-          }
-        );
+        await encodePass(1, [
+          '-map', '0:V:0',
+          ...commonVideo,
+          '-pass', '1', '-passlogfile', passlog,
+          '-an',
+          ...progressArgs,
+          '-f', 'null', process.platform === 'win32' ? 'NUL' : '/dev/null',
+        ]);
       }
 
-      if (typeof onProgress === 'function') {
-        onProgress(((i + 1) / attempts.length) * 100, {
-          attempt: i + 1,
-          attempts: attempts.length,
-        });
-      }
+      await encodePass(passCount, [
+        ...MAP_VIDEO_AND_AUDIO,
+        ...commonVideo,
+        ...(attempt.twoPass ? ['-pass', '2', '-passlogfile', passlog] : []),
+        ...audioArgs,
+        '-movflags', '+faststart',
+        ...progressArgs,
+        outputPath,
+      ]);
 
       if (!fs.existsSync(outputPath)) {
         lastError = new Error('FFmpeg no generó archivo de salida.');
@@ -527,7 +475,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       await assertOutputGeometry(outputPath, geometry);
       if (size <= maxBytes) {
         if (typeof onProgress === 'function') {
-          onProgress(100, { attempt: i + 1, attempts: attempts.length });
+          onProgress(100, progressDetails);
         }
         return {
           outputPath,
@@ -535,6 +483,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
           durationSeconds: duration,
         };
       }
+      console.log(`[compress] size over limit${trace} attempt=${i + 1} bytes=${size} limitBytes=${maxBytes}`);
       oversizedError = attachmentSizeError(maxBytes, size);
     } catch (err) {
       lastError = err;
@@ -542,6 +491,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       if (attempt.twoPass) {
         for (const suffix of ['-0.log', '-0.log.mbtree', '.log', '.log.mbtree']) {
           fs.rmSync(`${passlog}${suffix}`, { force: true });
+          fs.rmSync(`${passlog}${suffix}.temp`, { force: true });
         }
       }
     }

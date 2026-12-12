@@ -13,7 +13,7 @@
 | Spotify ~30 s | Preview rechazado a propósito; buscar MV de duración ≈ track |
 | Spoiler no tapa | Debe ser `attachment.setSpoiler(true)`, no `{ spoiler: true }` en el ctor |
 | Barra «En cola» | Normal: otro `/video` activo |
-| Encode muy lento | `calidad:rapida` o `auto` |
+| Un vídeo tarda demasiado | Comparar `[video] timing` para localizar la etapa y `[compress] pass` para ver cuánto duró cada pasada. |
 | Comandos duplicados o viejos | `npm run register` / reinicio PM2 (no registrar globales) |
 | Adjunto > límite Discord | `MAX_FILE_SIZE_MB` no debe superar el límite real del servidor |
 | El vídeo tiene menos resolución que en la plataforma | Comparar la fuente descargada y la salida con `ffprobe`. El encode conserva la resolución de la variante disponible al bot. |

@@ -13,7 +13,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 | Valor | Efecto |
 |-------|--------|
-| *(omitida)* / `auto` | Equilibrado (defecto) |
+| *(omitida)* / `auto` | Una pasada rápida primero, con dos pasadas de respaldo (defecto) |
 | `alta` | Mejor imagen, más lento |
 | `rapida` | Más rápido, menor calidad |
 

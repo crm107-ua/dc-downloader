@@ -197,6 +197,27 @@ async function execute(interaction) {
     providerLabel: provider ? provider.label : '',
     qualityMode,
   });
+  const traceId = interaction.id;
+  const timings = {};
+  const timingStarted = performance.now();
+  let timedStage = 'queued';
+  let stageStarted = timingStarted;
+
+  const markStage = (stage) => {
+    if (timedStage === stage) return;
+    const now = performance.now();
+    timings[timedStage] = (timings[timedStage] || 0) + now - stageStarted;
+    timedStage = stage;
+    stageStarted = now;
+  };
+  const logTimings = (outcome) => {
+    markStage('finished');
+    const stages = Object.entries(timings).map(([stage, ms]) => `${stage}Ms=${Math.round(ms)}`);
+    console.log(
+      `[video] timing request=${traceId} platform=${provider?.id || 'unknown'} ` +
+      `quality=${qualityMode} status=${outcome} totalMs=${Math.round(stageStarted - timingStarted)} ${stages.join(' ')}`
+    );
+  };
 
   let result;
   try {
@@ -204,10 +225,14 @@ async function execute(interaction) {
       async () =>
         downloadAndPrepare(url, {
           qualityMode,
+          traceId,
           playlistItem: carouselPick ? carouselPick.playlistItem : undefined,
           mediaKind: carouselPick ? carouselPick.mediaKind : undefined,
           includeDescription,
-          onProgress: (percent, stage) => progress.update(percent, stage),
+          onProgress: (percent, stage) => {
+            markStage(stage === 'upload' ? 'r2Upload' : stage);
+            return progress.update(percent, stage);
+          },
         }),
       {
         onQueued: (info) => {
@@ -217,11 +242,13 @@ async function execute(interaction) {
           }
         },
         onStart: () => {
+          markStage('metadata');
           progress.force(1, 'metadata').catch(() => {});
         },
       }
     );
   } catch (err) {
+    logTimings('processing_failed');
     await progress.close();
     const message = formatDownloadError(err && err.message ? err.message : err);
     console.error(`[video] download failed: ${message}`);
@@ -235,6 +262,7 @@ async function execute(interaction) {
   }
 
   try {
+    markStage('discord');
     await progress.force(98, 'upload');
 
     // Delete progress reply, then send standalone channel messages (not followUp).
@@ -293,7 +321,9 @@ async function execute(interaction) {
       await channel.send({ files: [attachment] });
       console.log(`[video] attachment sent ${safeName} bytes=${result.sizeBytes || 0}`);
     }
+    logTimings('sent');
   } catch (err) {
+    logTimings('send_failed');
     await progress.close();
     const message = err && err.message ? err.message : 'Error al enviar el archivo.';
     console.error(`[video] send failed: ${message}`);

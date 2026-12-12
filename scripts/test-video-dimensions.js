@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const syncFs = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -68,6 +69,39 @@ test('R2 keeps the displayed dimensions and pixel aspect of a rotated video', as
   assert.equal(video.height, 1280);
   assert.equal(video.sample_aspect_ratio, '3:4');
   assert.equal(video.side_data_list?.some((data) => data.rotation) ?? false, false);
+});
+
+test('auto tries a single pass and uses two passes when the first output exceeds the cap', async (t) => {
+  const dir = await workspace(t);
+  const input = path.join(dir, 'source.mp4');
+  const output = path.join(dir, 'attachment.mp4');
+  await run('ffmpeg', [
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x568:rate=10',
+    '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '1', '-c:v', 'mpeg4', '-q:v', '3', '-c:a', 'aac', input,
+  ]);
+  const limit = 256 * 1024;
+  const statSync = syncFs.statSync;
+  let first = true;
+  t.mock.method(syncFs, 'statSync', (file, ...args) => {
+    const stat = statSync(file, ...args);
+    if (file !== output || !first) return stat;
+    first = false;
+    return { ...stat, size: limit + 1 };
+  });
+
+  const passes = new Set();
+  const result = await compressToLimit(input, output, limit, (_, info) => {
+    if (info.pass) passes.add(`${info.attempt}:${info.pass}/${info.passCount}`);
+  }, { qualityMode: 'auto' });
+
+  assert.deepEqual([...passes], ['1:1/1', '2:1/2', '2:2/2']);
+  assert.ok(result.sizeBytes <= limit);
+  const { video, audio } = await inspect(result.outputPath);
+  assert.equal(video.width, 320);
+  assert.equal(video.height, 568);
+  assert.equal(audio.codec_name, 'aac');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['attachment.mp4', 'source.mp4']);
 });
 
 test('odd edges get one pixel of padding for H.264 yuv420p', async (t) => {
