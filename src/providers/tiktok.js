@@ -63,15 +63,13 @@ const provider = {
     // Prefer non-watermarked streams (play_addr legacy + current bytevc1/h264 ids).
     // Explicitly avoid the "download" watermarked fallback TikTok still exposes.
     return [
-      'best[format_id^=play_addr][height<=1080]',
-      'best[format_id*=play_addr][height<=1080]',
       'best[format_id^=play_addr]',
       'best[format_id*=play_addr]',
-      'best[format_id^=h264_][height<=1080]',
-      'best[format_id^=bytevc1_][height<=1080]',
-      'best[format_note!*=watermarked][height<=1080]',
-      'best[format_note!*=watermark][height<=1080]',
-      'best[format_id!^=download][height<=1080]',
+      'best[format_id^=h264_]',
+      'best[format_id^=bytevc1_]',
+      'best[format_note!*=watermarked]',
+      'best[format_note!*=watermark]',
+      'best[format_id!^=download]',
       'best[format_note!*=watermarked]',
       'best[format_note!*=watermark]',
       'best[format_id!^=download]',
@@ -110,7 +108,7 @@ const provider = {
       throw new Error(`No se pudo resolver el vídeo de TikTok (${detail}).`);
     }
     const data = payload.data;
-    const directUrl = data.play || data.hdplay || data.wmplay;
+    const directUrl = data.hdplay || data.play || data.wmplay;
     if (!directUrl) {
       throw new Error('No se encontró URL de vídeo para este TikTok.');
     }

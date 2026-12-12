@@ -81,6 +81,8 @@ Usuario Discord
 
 - Un solo encode/descarga a la vez (evita FFmpeg/yt-dlp pisándose).
 - El pipeline puede recorrer los perfiles de recuperación de un provider dentro del mismo job. Si conserva metadatos válidos al fallar la descarga, reutiliza la duración comprobada. Cada intento usa archivos distintos.
+- Los encodes de adjuntos y R2 conservan la geometría de la fuente. FFmpeg aplica la rotación del vídeo y preserva su proporción de píxel. Para H.264 yuv420p, solo se rellena con un píxel cada lado impar. FFprobe verifica la geometría de salida.
+- Un adjunto que no cabe con sus dimensiones originales pasa a R2 si la configuración y el proveedor lo permiten.
 - `position === 0` → no mostrar UI de cola (arranca ya).
 - Stages de progreso: `queued` | `metadata` | `download` | `compress` | `upload`.
 - Throttle ~1.8 s + heartbeat 4 s (embeds que no parecen “muertos”).

@@ -15,7 +15,8 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - Providers aislados: nada de `if (platform === …)` en downloader/compressor/comandos.
 - Cola global: un solo FFmpeg/yt-dlp a la vez (`jobQueue`).
 - Los reintentos de YouTube se configuran en `src/providers/youtube.js` y se ejecutan en el job original.
-- Duración **antes** de descargar; adjunto ≤ `MAX_FILE_SIZE_MB` (salvo R2 >5 min).
+- Duración **antes** de descargar y adjunto ≤ `MAX_FILE_SIZE_MB`. Los vídeos de más de 5 min se entregan por R2.
+- Compresión con las dimensiones y orientación de la fuente para todos los proveedores. R2 también admite vídeos que excedan el límite del adjunto con sus dimensiones originales, salvo si el provider exige adjunto.
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).
 - Docs al día si cambia UX o arquitectura (`README` hub, `docs/*`, `USO`, `AGENTS`).

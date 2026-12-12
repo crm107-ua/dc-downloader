@@ -146,7 +146,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Instagram carrusel | `instagram.js` `listMediaChoices` + UI en `video.js` | Forzar siempre el primer ítem |
 | Instagram freeze / VP9 | format `3/2/1` + compressor sin `-c copy` de no-H.264 | Mezclar DASH VP9 con stream copy |
 | Instagram restringido / rate-limit | `listMediaChoices` soft-fail (no abortar `/video`) + `fetchFallbackMedia` multi-API | Abortar en “No se pudo preparar el carrusel”; cookies obligatorias |
-| IG/FB viewport minúsculo | compressor: caja cuadrada + `setsar=1` | Cajas 16:9 que aplastan verticales |
+| Vídeo más pequeño en Discord | `compressor.js`: conservar los píxeles, la orientación y el SAR de la fuente | Reescalar por bitrate, calidad, duración o proveedor |
 | Vídeos >5 min | `r2Storage.js` (upload HQ si ya H.264) | Comprimir a 10 MB |
 | R2 almacenamiento | FIFO `enforceStorageBudget` (~9 GB) | Borrar por edad como temp |
 | Facebook reel / fb.watch | `providers/facebook.js` + registry | Lógica FB en downloader |
@@ -194,6 +194,8 @@ Tablas y pitfalls: [`docs/providers.md`](docs/providers.md).
 
 - `normalizeQualityMode` → defecto **`auto`**.
 - Perfiles en `buildEncodeAttempts(videoBitrateKbps, qualityMode)`.
+- Los perfiles conservan la geometría y ajustan el bitrate. Si un borde tiene longitud impar, el encode H.264 añade un píxel en ese borde para yuv420p.
+- Si el archivo rebasa el límite del adjunto con sus dimensiones originales, el bot puede usar R2 cuando está disponible y el provider admite ese tipo de entrega.
 - Interaction Discord ~15 min → no encolar jobs enormes sin aviso.
 
 ---
@@ -226,6 +228,7 @@ npm run register
 npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
+node --test scripts/test-video-dimensions.js
 npm run test:e2e
 npm run verify:bins
 ```

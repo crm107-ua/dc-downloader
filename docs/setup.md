@@ -52,7 +52,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `TEMP_MAX_AGE_HOURS` | No | GC residuos locales | `24` |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |
-| `R2_ENABLED` | No | `1` = vídeos largos vía R2 | `0` |
+| `R2_ENABLED` | No | `1` = entrega por R2 para vídeos largos o que exceden el tope del adjunto con sus dimensiones originales | `0` |
 | `R2_ACCOUNT_ID` / keys / `R2_BUCKET` / `R2_ENDPOINT` / `R2_PUBLIC_BASE_URL` | Si R2 | Credenciales S3 + URL pública | — |
 | `R2_LONG_VIDEO_SECONDS` | No | Umbral adjunto vs R2 | `300` |
 | `R2_MAX_STORAGE_GB` | No | Tope FIFO (margen bajo 10 GB gratis) | `9` |
@@ -98,6 +98,7 @@ npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
 node --test scripts/test-youtube-fallback.js
+node --test scripts/test-video-dimensions.js
 npm run test:e2e
 npm run test:e2e -- spotify_amor
 npm run verify:bins

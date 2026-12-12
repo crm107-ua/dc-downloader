@@ -16,6 +16,7 @@
 | Encode muy lento | `calidad:rapida` o `auto` |
 | Comandos duplicados o viejos | `npm run register` / reinicio PM2 (no registrar globales) |
 | Adjunto > límite Discord | `MAX_FILE_SIZE_MB` no debe superar el límite real del servidor |
+| El vídeo tiene menos resolución que en la plataforma | Comparar la fuente descargada y la salida con `ffprobe`. El encode conserva la resolución de la variante disponible al bot. |
 
 ---
 

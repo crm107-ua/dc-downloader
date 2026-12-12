@@ -22,9 +22,17 @@ const progressive = {
   height: 640,
 };
 
-test('YouTube prefers a muxed video over separate adaptive tracks', () => {
-  assert.deepEqual(pickFallbackStreams([audio, video, progressive]), {
+test('YouTube prefers a muxed video when it has the same resolution as separate tracks', () => {
+  const sameHeightVideo = { ...video, height: progressive.height };
+  assert.deepEqual(pickFallbackStreams([audio, sameHeightVideo, progressive]), {
     directUrl: progressive.url,
+  });
+});
+
+test('YouTube combines separate tracks when they provide a higher resolution', () => {
+  assert.deepEqual(pickFallbackStreams([audio, video, progressive]), {
+    directUrl: video.url,
+    audioUrl: audio.url,
   });
 });
 
@@ -69,6 +77,8 @@ test('YouTube retries a failed stream with a checked format and an independent o
       return { stdout: JSON.stringify({ duration, id: 'Jao12OGf_1k', title: 'test' }) };
     }
     const output = args[args.indexOf('-o') + 1].replace('%(ext)s', 'mp4');
+    assert.equal(args[args.indexOf('-f') + 1], 'bv*+ba/b');
+    assert.equal(args[args.indexOf('-S') + 1], 'res,vcodec:avc,acodec:m4a');
     attempts.push({ args, output });
     if (attempts.length === 1) {
       fs.writeFileSync(`${output}.part`, 'partial');

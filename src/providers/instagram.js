@@ -4,7 +4,7 @@ const { matchesHost } = require('./contract');
  * Progressive formats 1/2/3 are H.264+AAC muxed MP4s.
  * DASH (dash-*) is often VP9 — Discord clients freeze on stream-copy of VP9 in MP4.
  */
-const INSTAGRAM_FORMAT = ['3', '2', '1', 'best[format_id!^=dash][vcodec!=none]', 'best'].join('/');
+const INSTAGRAM_FORMAT = ['best[format_id!^=dash]', '3', '2', '1', 'best'].join('/');
 
 function hasVideoFormats(entry) {
   const formats = Array.isArray(entry && entry.formats) ? entry.formats : [];
@@ -233,20 +233,12 @@ function extractDownloadgramCandidates(raw) {
 
 function pickProgressiveUrl(meta) {
   const formats = Array.isArray(meta && meta.formats) ? meta.formats : [];
-  const preferred = ['3', '2', '1'];
-  for (const id of preferred) {
-    const hit = formats.find((f) => String(f.format_id) === id && f.url);
-    if (hit) return hit.url;
-  }
-  const nonDash = formats.find(
-    (f) =>
-      f &&
-      f.url &&
-      f.vcodec &&
-      f.vcodec !== 'none' &&
-      !String(f.format_id || '').startsWith('dash')
-  );
-  return nonDash ? nonDash.url : null;
+  const progressive = formats.filter((format) => format?.url &&
+    (['1', '2', '3'].includes(String(format.format_id)) ||
+     (format.vcodec && format.vcodec !== 'none' && !String(format.format_id).startsWith('dash'))));
+  progressive.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) ||
+    (Number(b.format_id) || 0) - (Number(a.format_id) || 0));
+  return progressive[0]?.url || null;
 }
 
 /** Rate-limit / login / restricted walls from yt-dlp or public resolvers. */

@@ -31,6 +31,8 @@
 
 Recibe `/video url`, resuelve el proveedor, encola el job, comprueba duración **antes** de bajar, descarga con **yt-dlp**, comprime con **FFmpeg** bajo el tope de Discord (o sube a **R2** si es largo) y publica en el canal.
 
+La compresión conserva la resolución y la orientación de la fuente disponible. Cuando un vídeo no cabe como adjunto a esa resolución, puede entregarse por R2 si está configurado.
+
 YouTube prueba automáticamente otros formatos y clientes de extracción ante un 403 o un fallo recuperable. La [guía de diagnóstico](docs/troubleshooting.md#youtube-403) incluye las pruebas y la versión de yt-dlp que usa producción.
 
 | | |

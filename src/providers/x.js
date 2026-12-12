@@ -1,5 +1,5 @@
 const { matchesHost } = require('./contract');
-const { FAST_FORMAT } = require('./formats');
+const { BEST_VIDEO_WITH_AUDIO } = require('./formats');
 
 function statusIdFromUrl(url) {
   try {
@@ -50,7 +50,7 @@ const provider = {
   label: 'X / Twitter',
   hosts: ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'],
   formatSelector() {
-    return FAST_FORMAT;
+    return BEST_VIDEO_WITH_AUDIO;
   },
   extraArgs() {
     return [];

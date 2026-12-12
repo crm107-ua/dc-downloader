@@ -1,5 +1,5 @@
 const { matchesHost } = require('./contract');
-const { YOUTUBE_FORMAT } = require('./formats');
+const { BEST_VIDEO_WITH_AUDIO } = require('./formats');
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -102,12 +102,7 @@ function pickFallbackStreams(formats) {
   const isAvc = (format) => /\b(?:avc[13]|h264)\b/i.test(codecs(format));
   const isAac = (format) => /\b(?:mp4a|aac)\b/i.test(codecs(format));
   const height = (format) => Number(format.height) || parseInt(format.qualityLabel || format.quality, 10) || 0;
-  const videos = available
-    .filter((format) => /^video\//i.test(mime(format)))
-    .sort((a, b) => Number(isAvc(b)) - Number(isAvc(a)) || height(b) - height(a));
-
-  const muxed = videos.find((format) => format.muxed || /\b(?:mp4a|aac|opus|vorbis)\b/i.test(codecs(format)));
-  if (muxed) return { directUrl: muxed.url };
+  const isMuxed = (format) => Boolean(format.muxed || /\b(?:mp4a|aac|opus|vorbis)\b/i.test(codecs(format)));
 
   const audio = available
     .filter((format) => /^audio\//i.test(mime(format)))
@@ -116,8 +111,12 @@ function pickFallbackStreams(formats) {
       Number(isAac(b)) - Number(isAac(a)) ||
       (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0)
     )[0];
-  if (!videos.length || !audio) return null;
-  return { directUrl: videos[0].url, audioUrl: audio.url };
+  const best = available
+    .filter((format) => /^video\//i.test(mime(format)) && (audio || isMuxed(format)))
+    .sort((a, b) => height(b) - height(a) || Number(isMuxed(b)) - Number(isMuxed(a)) ||
+      Number(isAvc(b)) - Number(isAvc(a)))[0];
+  if (!best) return null;
+  return isMuxed(best) ? { directUrl: best.url } : { directUrl: best.url, audioUrl: audio.url };
 }
 
 function pickFromPipedOrInvidious(payload) {
@@ -285,7 +284,7 @@ const provider = {
     );
   },
   formatSelector() {
-    return YOUTUBE_FORMAT;
+    return BEST_VIDEO_WITH_AUDIO;
   },
   /**
    * Normalize watch / shorts / youtu.be / share URLs to a clean watch URL.
@@ -349,15 +348,13 @@ const provider = {
     profiles: [
       { name: 'default' },
       {
-        name: 'checked-progressive',
+        name: 'checked-formats',
         downloadArgs: ['--check-formats'],
-        format: 'b[height<=720]/bv*[height<=720]+ba/best',
       },
       {
         name: 'alternate-clients',
         args: ['--extractor-args', 'youtube:player_client=web_embedded,android_vr,web_safari'],
         downloadArgs: ['--check-formats'],
-        format: 'b[height<=720]/bv*[height<=720]+ba/best',
       },
     ],
     shouldRetry(error) {

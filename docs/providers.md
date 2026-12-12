@@ -32,9 +32,9 @@ Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `suppor
 
 | Plataforma | Hosts / URLs | Fuente | Notas |
 |------------|--------------|--------|-------|
-| **X / Twitter** | `x.com`, `twitter.com` | `FAST_FORMAT` ≤1080p H.264 | Caption vía fxtwitter; cookies opcionales |
+| **X / Twitter** | `x.com`, `twitter.com` | Mayor resolución disponible con vídeo y audio | Caption vía fxtwitter; cookies opcionales |
 | **Reddit** | `reddit.com`, `old.reddit.com`, `redd.it` (posts y `/s/`) | Preferir **DASH/HLS** (vídeo+audio); CMAF suele ser **solo vídeo** | `fetchFallbackMedia` si JSON anti-bot / 403 `i.redd.it`; no pedir cookies al usuario |
-| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | `YOUTUBE_FORMAT` AVC+M4A | Clientes predeterminados → formatos comprobados y preferencia por una pista combinada → clientes alternativos → fuentes públicas. Verifica duración antes de descargar y vídeo con audio antes de entregar. |
+| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | Mayor resolución disponible con vídeo y audio | Clientes predeterminados → formatos comprobados → clientes alternativos → fuentes públicas. A igual resolución, el fallback prefiere vídeo con audio integrado. |
 | **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies |
 | **Instagram** | `instagram.com`, `instagr.am` | Progressive `3/2/1` H.264 (no DASH VP9) | Carruseles → Select Menu; rate-limit / Restricted / login → soft-fail carrusel + `fetchFallbackMedia` (downloadgram/instasave, reintentos) |
 | **Facebook** | `facebook.com`, `fb.watch` | `hd/sd` progressive | `normalizeUrl` unifica reel/watch |

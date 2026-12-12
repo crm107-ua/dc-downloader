@@ -4,6 +4,7 @@ const { randomUUID } = require('crypto');
 const { execFileSync } = require('child_process');
 const { getConfig } = require('../config');
 const { resolveProviderByUrl, resolveProviderById } = require('../providers');
+const { BEST_VIDEO_WITH_AUDIO } = require('../providers/formats');
 const { run, compressToLimit, prepareForHostedDelivery, probeDuration, normalizeQualityMode } = require('./compressor');
 const { scheduleTempCleanup } = require('./tempCleanup');
 const {
@@ -74,29 +75,11 @@ function providerExtraArgs(provider, options = {}) {
   return Array.isArray(args) ? args : [];
 }
 
-function providerFormatSelector(provider, durationSeconds = null, options = {}) {
-  // Hosted/R2 path: keep full source quality (up to 1080p H.264).
-  if (options.hostedDelivery) {
-    if (provider && typeof provider.formatSelector === 'function') {
-      return provider.formatSelector();
-    }
-    const { FAST_FORMAT } = require('../providers/formats');
-    return FAST_FORMAT;
-  }
-  // Attachment path: slightly cap very long clips so download+compress stay practical.
-  const dur = Number(durationSeconds);
-  if (Number.isFinite(dur) && dur > 480) {
-    return [
-      'bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4]',
-      'bv*[height<=720]+ba/b[height<=720]',
-      'best[height<=720]/best',
-    ].join('/');
-  }
+function providerFormatSelector(provider) {
   if (provider && typeof provider.formatSelector === 'function') {
     return provider.formatSelector();
   }
-  const { FAST_FORMAT } = require('../providers/formats');
-  return FAST_FORMAT;
+  return BEST_VIDEO_WITH_AUDIO;
 }
 
 function normalizeUrl(url, provider) {
@@ -250,9 +233,11 @@ async function downloadRaw(
   if (!isPhoto) {
     args.push(
       '-f',
-      profile?.format || providerFormatSelector(provider, durationSeconds, { hostedDelivery }),
+      profile?.format || providerFormatSelector(provider),
+      '-S',
+      'res,vcodec:avc,acodec:m4a',
       '--merge-output-format',
-      'mp4'
+      'mp4/mkv'
     );
   }
 
@@ -960,7 +945,6 @@ async function downloadAndPrepare(url, options = {}) {
     const probed = probedDuration ?? await probeDuration(rawPath);
     const needsR2 =
       !forceAttachment && Number.isFinite(probed) && probed > config.r2LongVideoSeconds;
-    const useR2 = needsR2 && r2Ready;
 
     if (probed > config.maxDurationSeconds) {
       const mins = Math.floor(config.maxDurationSeconds / 60);
@@ -980,8 +964,25 @@ async function downloadAndPrepare(url, options = {}) {
       fallbackAnalysis.hadWatermarkOnly || analysis.hadWatermarkOnly
     );
 
-    // Long videos: skip size-compress; upload Discord-safe MP4 to R2 (FIFO ≤9 GB).
-    if (useR2) {
+    let compressed;
+    if (!needsR2) {
+      try {
+        await onProgress(72, 'compress');
+        compressed = await compressToLimit(
+          rawPath,
+          path.join(jobDir, `${jobId}-out.mp4`),
+          config.maxFileSizeBytes,
+          (ratio) => onProgress(mapRange(ratio, 72, 95), 'compress'),
+          { qualityMode }
+        );
+        await onProgress(95, 'compress');
+      } catch (err) {
+        if (!r2Ready || err.code !== 'ATTACHMENT_TOO_LARGE') throw err;
+        console.log(`[${platform}] original dimensions exceed the attachment size budget; using R2`);
+      }
+    }
+
+    if (!compressed) {
       const hostedPath = path.join(jobDir, `${jobId}-hosted.mp4`);
       await onProgress(72, 'compress');
       console.log(`[${platform}] preparing R2 delivery (${probed.toFixed(1)}s, max quality)...`);
@@ -1022,19 +1023,6 @@ async function downloadAndPrepare(url, options = {}) {
         cleanup,
       };
     }
-
-    const compressedPath = path.join(jobDir, `${jobId}-out.mp4`);
-    await onProgress(72, 'compress');
-    const compressed = await compressToLimit(
-      rawPath,
-      compressedPath,
-      config.maxFileSizeBytes,
-      (ratio) => {
-        onProgress(mapRange(ratio, 72, 95), 'compress');
-      },
-      { qualityMode }
-    );
-    await onProgress(95, 'compress');
 
     return {
       filePath: compressed.outputPath,

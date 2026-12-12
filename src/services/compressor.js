@@ -108,7 +108,7 @@ async function probeVideo(filePath) {
       '-v',
       'error',
       '-show_entries',
-      'format=duration,format_name:stream=codec_type,codec_name,pix_fmt,sample_aspect_ratio,width,height:stream_disposition=attached_pic',
+      'format=duration,format_name:stream=codec_type,codec_name,pix_fmt,sample_aspect_ratio,width,height:stream_disposition=attached_pic:stream_side_data=rotation',
       '-of',
       'json',
       filePath,
@@ -125,12 +125,24 @@ async function probeVideo(filePath) {
     throw new Error('No se pudo leer la duración del video.');
   }
   const audio = streams.find((stream) => stream.codec_type === 'audio');
+  const rotation = Number(video.side_data_list?.find((data) => data.rotation != null)?.rotation) || 0;
+  const transpose = Math.abs(rotation) % 180 === 90;
+  const [sarWidth, sarHeight] = String(video.sample_aspect_ratio).split(':').map(Number);
+  const pixelAspect = sarWidth > 0 && sarHeight > 0 ? sarWidth / sarHeight : 1;
   const safeToCopy =
     video.codec_name === 'h264' &&
     video.pix_fmt === 'yuv420p' &&
-    (!video.sample_aspect_ratio || ['N/A', '0:1', '1:1'].includes(video.sample_aspect_ratio)) &&
+    rotation % 360 === 0 &&
     (!audio || audio.codec_name === 'aac');
-  return { duration, safeToCopy, hasAudio: Boolean(audio), isMp4: format.format_name.split(',').includes('mp4') };
+  return {
+    duration,
+    safeToCopy,
+    hasAudio: Boolean(audio),
+    isMp4: format.format_name.split(',').includes('mp4'),
+    width: transpose ? video.height : video.width,
+    height: transpose ? video.width : video.height,
+    pixelAspect: transpose ? 1 / pixelAspect : pixelAspect,
+  };
 }
 
 async function probeDuration(filePath, { requireAudio = false } = {}) {
@@ -140,6 +152,29 @@ async function probeDuration(filePath, { requireAudio = false } = {}) {
 }
 
 const MAP_VIDEO_AND_AUDIO = ['-map', '0:V:0', '-map', '0:a:0?'];
+
+function geometryForEncode(source) {
+  const width = source.width + source.width % 2;
+  const height = source.height + source.height % 2;
+  const padding = width !== source.width || height !== source.height;
+  return {
+    width,
+    height,
+    pixelAspect: source.pixelAspect,
+    // H.264 yuv420p needs even edges. Pad only the odd edges without scaling.
+    filterArgs: padding ? ['-vf', `format=yuv444p,pad=${width}:${height}:0:0`] : [],
+  };
+}
+
+async function assertOutputGeometry(filePath, expected) {
+  const output = await probeVideo(filePath);
+  if (output.width !== expected.width || output.height !== expected.height ||
+      Math.abs(output.pixelAspect / expected.pixelAspect - 1) > 0.001) {
+    throw new Error(
+      `La salida no conserva las dimensiones y proporción del vídeo (${expected.width}×${expected.height}).`
+    );
+  }
+}
 
 async function remuxVideo(inputPath, outputPath) {
   await run(
@@ -192,27 +227,6 @@ function parseFfmpegProgress(chunk, durationSeconds) {
   return null;
 }
 
-/**
- * Max edge (square bounding box) from available video bitrate.
- * Landscape-only targets (e.g. 640:360) crushed vertical IG/FB reels into
- * postage-stamp sizes in Discord; a square max keeps orientation intact.
- */
-function pickMaxEdgeForBitrate(videoBitrateKbps) {
-  // Prefer fewer pixels when bitrate is tight — sharper than mushy higher res
-  if (videoBitrateKbps >= 2200) return 1080;
-  if (videoBitrateKbps >= 1100) return 720;
-  if (videoBitrateKbps >= 550) return 540;
-  if (videoBitrateKbps >= 280) return 480;
-  if (videoBitrateKbps >= 160) return 360;
-  return 320;
-}
-
-/** @deprecated alias kept for readability in attempt objects */
-function pickScaleForBitrate(videoBitrateKbps) {
-  const edge = pickMaxEdgeForBitrate(videoBitrateKbps);
-  return `${edge}:${edge}`;
-}
-
 function makeProgressHandler(duration, onProgress, passIndex, passCount) {
   let buffer = '';
   return (text) => {
@@ -242,20 +256,17 @@ function normalizeQualityMode(mode) {
 }
 
 function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
-  const scale = pickScaleForBitrate(videoBitrateKbps);
   if (qualityMode === 'rapida') {
     return [
-      { videoBitrateKbps, scale, preset: 'veryfast', twoPass: false, x264: 'aq-mode=3:ref=2:me=hex:subme=4' },
+      { videoBitrateKbps, preset: 'veryfast', twoPass: false, x264: 'aq-mode=3:ref=2:me=hex:subme=4' },
       {
-        videoBitrateKbps: Math.max(90, Math.floor(videoBitrateKbps * 0.85)),
-        scale: pickScaleForBitrate(videoBitrateKbps * 0.75),
+        videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.85)),
         preset: 'veryfast',
         twoPass: false,
         x264: 'aq-mode=3:ref=2:me=hex:subme=4',
       },
       {
-        videoBitrateKbps: Math.max(80, Math.floor(videoBitrateKbps * 0.7)),
-        scale: pickScaleForBitrate(videoBitrateKbps * 0.55),
+        videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.7)),
         preset: 'faster',
         twoPass: false,
         x264: 'aq-mode=3:ref=2:me=hex:subme=5',
@@ -266,21 +277,18 @@ function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
     return [
       {
         videoBitrateKbps,
-        scale,
         preset: 'medium',
         twoPass: true,
         x264: 'aq-mode=3:aq-strength=0.9:ref=3:me=umh:subme=7:trellis=1:bframes=3',
       },
       {
-        videoBitrateKbps: Math.max(100, Math.floor(videoBitrateKbps * 0.88)),
-        scale: pickScaleForBitrate(videoBitrateKbps * 0.8),
+        videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.88)),
         preset: 'medium',
         twoPass: true,
         x264: 'aq-mode=3:aq-strength=0.9:ref=3:me=umh:subme=7',
       },
       {
-        videoBitrateKbps: Math.max(90, Math.floor(videoBitrateKbps * 0.72)),
-        scale: pickScaleForBitrate(videoBitrateKbps * 0.6),
+        videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.72)),
         preset: 'fast',
         twoPass: false,
         x264: 'aq-mode=3:ref=3:me=hex:subme=6',
@@ -291,26 +299,33 @@ function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
   return [
     {
       videoBitrateKbps,
-      scale,
       preset: 'slow',
       twoPass: true,
       x264: 'aq-mode=3:aq-strength=1.0:psy-rd=1.0:0.15:deblock=-1,-1:ref=4:me=umh:subme=9:trellis=2:bframes=3',
     },
     {
-      videoBitrateKbps: Math.max(100, Math.floor(videoBitrateKbps * 0.9)),
-      scale: pickScaleForBitrate(videoBitrateKbps * 0.85),
+      videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.9)),
       preset: 'slow',
       twoPass: true,
       x264: 'aq-mode=3:aq-strength=1.0:psy-rd=1.0:0.15:deblock=-1,-1:ref=4:me=umh:subme=9:trellis=2:bframes=3',
     },
     {
-      videoBitrateKbps: Math.max(90, Math.floor(videoBitrateKbps * 0.75)),
-      scale: pickScaleForBitrate(videoBitrateKbps * 0.6),
+      videoBitrateKbps: Math.max(1, Math.floor(videoBitrateKbps * 0.75)),
       preset: 'medium',
       twoPass: false,
       x264: 'aq-mode=3:aq-strength=1.0:ref=3:me=umh:subme=7',
     },
   ];
+}
+
+function attachmentSizeError(maxBytes, size) {
+  const limitMb = (maxBytes / 1024 / 1024).toFixed(2);
+  const message = size == null
+    ? `El límite de ${limitMb} MB es demasiado bajo para el vídeo.`
+    : `El vídeo pesa ${(size / 1024 / 1024).toFixed(2)} MB con sus dimensiones originales. El límite es ${limitMb} MB.`;
+  const error = new Error(message);
+  error.code = 'ATTACHMENT_TOO_LARGE';
+  return error;
 }
 
 /**
@@ -319,17 +334,22 @@ function buildEncodeAttempts(videoBitrateKbps, qualityMode) {
  */
 async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, options = {}) {
   const qualityMode = normalizeQualityMode(options.qualityMode);
-  const { duration, safeToCopy } = await probeVideo(inputPath);
+  const source = await probeVideo(inputPath);
+  const { duration, safeToCopy, hasAudio } = source;
   const inputSize = fs.statSync(inputPath).size;
+  const geometry = geometryForEncode(source);
+  let oversizedError;
 
   if (safeToCopy && inputSize <= maxBytes) {
     if (typeof onProgress === 'function') onProgress(15, { attempt: 1, attempts: 1 });
     try {
       const sizeBytes = await remuxVideo(inputPath, outputPath);
+      await assertOutputGeometry(outputPath, source);
       if (sizeBytes <= maxBytes) {
         if (typeof onProgress === 'function') onProgress(100, { attempt: 1, attempts: 1 });
         return { outputPath, sizeBytes, durationSeconds: duration };
       }
+      oversizedError = attachmentSizeError(maxBytes, sizeBytes);
     } catch {
       // Re-encode if FFmpeg could not remux the source.
     }
@@ -337,17 +357,22 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
 
   // Use almost the full Discord cap; leave a tiny safety margin
   const targetBytes = Math.floor(maxBytes * 0.985);
-  const totalBitrateKbps = Math.max(160, Math.floor((targetBytes * 8) / duration / 1000));
+  const totalBitrateKbps = Math.floor((targetBytes * 8) / duration / 1000);
+  if (totalBitrateKbps < 1) throw attachmentSizeError(maxBytes);
 
   // Starve audio a bit on long clips so video gets more bits (clarity > stereo richness)
-  const audioBitrateKbps =
+  const preferredAudioKbps =
     totalBitrateKbps >= 500 ? 128 : totalBitrateKbps >= 320 ? 96 : totalBitrateKbps >= 220 ? 64 : 48;
-  const videoBitrateKbps = Math.max(110, totalBitrateKbps - audioBitrateKbps);
+  const audioBitrateKbps = hasAudio ? Math.min(preferredAudioKbps, Math.max(8, Math.floor(totalBitrateKbps / 3))) : 0;
+  const videoBitrateKbps = Math.max(1, totalBitrateKbps - audioBitrateKbps);
   const attempts = buildEncodeAttempts(videoBitrateKbps, qualityMode);
 
   const passLogBase = path.join(os.tmpdir(), `dc-dlp-${process.pid}-${Date.now()}`);
   let lastError = null;
   const timeoutFactor = qualityMode === 'rapida' ? 900 : qualityMode === 'auto' ? 1400 : 2000;
+  // A three-second VBV buffer can spend the entire byte budget on a short clip.
+  const bufferSeconds = Math.min(3, Math.max(0.25, duration / 4));
+  const peakBitrateFactor = duration < 3 ? 1.1 : 1.2;
   const attemptTimeoutMs = Math.min(
     13 * 60 * 1000,
     Math.max(90 * 1000, Math.ceil(duration * timeoutFactor))
@@ -355,13 +380,9 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
 
   for (let i = 0; i < attempts.length; i += 1) {
     const attempt = attempts[i];
-    const scaleFlags = qualityMode === 'rapida' ? 'bilinear' : 'lanczos';
-    // Square box + decrease preserves portrait/landscape; setsar=1 clears anamorphic SAR
-    // that some Instagram/Facebook progressive streams carry (tiny Discord viewport).
-    const vf = `scale=${attempt.scale}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=${scaleFlags},setsar=1,format=yuv420p`;
+    const passlog = `${passLogBase}-${i}`;
     const commonVideo = [
-      '-vf',
-      vf,
+      ...geometry.filterArgs,
       '-c:v',
       'libx264',
       '-preset',
@@ -373,9 +394,9 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       '-b:v',
       `${attempt.videoBitrateKbps}k`,
       '-maxrate',
-      `${Math.floor(attempt.videoBitrateKbps * 1.2)}k`,
+      `${Math.floor(attempt.videoBitrateKbps * peakBitrateFactor)}k`,
       '-bufsize',
-      `${attempt.videoBitrateKbps * 3}k`,
+      `${Math.max(1, Math.floor(attempt.videoBitrateKbps * bufferSeconds))}k`,
       '-g',
       '60',
       '-keyint_min',
@@ -388,7 +409,6 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
 
     try {
       if (attempt.twoPass) {
-        const passlog = `${passLogBase}-${i}`;
         // Pass 1
         await run(
           'ffmpeg',
@@ -457,14 +477,6 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
           }
         );
 
-        // Cleanup x264 pass logs
-        for (const suffix of ['-0.log', '-0.log.mbtree', '.log', '.log.mbtree']) {
-          try {
-            fs.unlinkSync(`${passlog}${suffix}`);
-          } catch {
-            // ignore
-          }
-        }
       } else {
         await run(
           'ffmpeg',
@@ -512,6 +524,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       }
 
       const size = fs.statSync(outputPath).size;
+      await assertOutputGeometry(outputPath, geometry);
       if (size <= maxBytes) {
         if (typeof onProgress === 'function') {
           onProgress(100, { attempt: i + 1, attempts: attempts.length });
@@ -522,25 +535,30 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
           durationSeconds: duration,
         };
       }
-      lastError = new Error(
-        `Compresión quedó en ${(size / 1024 / 1024).toFixed(2)}MB (límite ${(maxBytes / 1024 / 1024).toFixed(0)}MB)`
-      );
+      oversizedError = attachmentSizeError(maxBytes, size);
     } catch (err) {
       lastError = err;
+    } finally {
+      if (attempt.twoPass) {
+        for (const suffix of ['-0.log', '-0.log.mbtree', '.log', '.log.mbtree']) {
+          fs.rmSync(`${passlog}${suffix}`, { force: true });
+        }
+      }
     }
   }
 
-  throw lastError || new Error('No se pudo comprimir el video bajo el límite.');
+  throw oversizedError || lastError || new Error('No se pudo comprimir el video bajo el límite.');
 }
 
 /**
  * Prepare a video for Discord link-player / R2 hosting: H.264 + AAC.
  * Discord only reliably unfurls playable MP4s around ~100–250 MB from external URLs.
  * - Safe streams under the cap → keep the source quality in MP4
- * - Larger → encode 1080p CRF-ish bitrate for a Discord-friendly ~200 MB cap
+ * - Larger → encode at the source dimensions with a smaller bitrate
  */
 async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
-  const { duration, safeToCopy, isMp4 } = await probeVideo(inputPath);
+  const source = await probeVideo(inputPath);
+  const { duration, safeToCopy, isMp4 } = source;
   const inputSize = fs.statSync(inputPath).size;
   // Discord unfurls ~100–350 MB external MP4s reliably; skip slow re-encode when possible.
   const DISCORD_PLAYABLE_BYTES = 350 * 1024 * 1024;
@@ -549,6 +567,7 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
     try {
       const sizeBytes = isMp4 ? inputSize : await remuxVideo(inputPath, outputPath);
       if (sizeBytes <= DISCORD_PLAYABLE_BYTES) {
+        if (!isMp4) await assertOutputGeometry(outputPath, source);
         if (typeof onProgress === 'function') onProgress(100);
         return {
           outputPath: isMp4 ? inputPath : outputPath,
@@ -568,8 +587,7 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
   const totalKbps = Math.floor((targetBytes * 8) / dur / 1000);
   const audioKbps = 128;
   const videoKbps = Math.max(900, Math.min(6000, totalKbps - audioKbps));
-  // Long clips: 720p + ultrafast — Discord player, much faster encode.
-  const maxH = dur > 900 ? 720 : 1080;
+  const geometry = geometryForEncode(source);
 
   const timeoutMs = Math.min(25 * 60 * 1000, Math.max(120000, Math.ceil(dur * 1200)));
   if (typeof onProgress === 'function') onProgress(5);
@@ -582,8 +600,7 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
       '-i',
       inputPath,
       ...MAP_VIDEO_AND_AUDIO,
-      '-vf',
-      `scale='min(${maxH},iw)':'min(${maxH},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,setsar=1,format=yuv420p`,
+      ...geometry.filterArgs,
       '-c:v',
       'libx264',
       '-preset',
@@ -625,6 +642,7 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
   if (!fs.existsSync(outputPath)) {
     throw new Error('FFmpeg no generó el MP4 para R2.');
   }
+  await assertOutputGeometry(outputPath, geometry);
   return {
     outputPath,
     sizeBytes: fs.statSync(outputPath).size,

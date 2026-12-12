@@ -1,5 +1,5 @@
 const { matchesHost } = require('./contract');
-const { FAST_FORMAT } = require('./formats');
+const { BEST_VIDEO_WITH_AUDIO } = require('./formats');
 
 const MEDIA_URL_RE =
   /https:\/\/(?:i|v|preview)\.redd\.it\/[A-Za-z0-9._~%-]+\.(?:gif|jpe?g|png|webp|mp4|gifv)/gi;
@@ -420,7 +420,7 @@ const provider = {
     return u.toString();
   },
   formatSelector() {
-    return FAST_FORMAT;
+    return BEST_VIDEO_WITH_AUDIO;
   },
   extraArgs() {
     return [];
