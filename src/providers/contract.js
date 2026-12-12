@@ -8,13 +8,17 @@
  *   matches(host)  optional (host) => boolean — if omitted, hosts.includes is used
  *   formatSelector()  string for yt-dlp -f
  *   extraArgs(opts)   string[] extra yt-dlp CLI args; opts may include playlistItem/mediaKind
+ *   ytdlpRecovery     optional yt-dlp profiles in retry order and a shouldRetry(error) predicate.
+ *                     Each profile may add args to metadata and download, and downloadArgs/format just to download.
+ *                     Can require a known duration before download and audio in the finished source.
  *   analyzeMeta(meta) optional — returns { hadWatermarkOnly?: boolean, ... }
  *   normalizeUrl(url) optional — clean tracking params / canonicalize path
  *   listMediaChoices(url, ctx) optional async — detect carousels / multi-item posts
  *                     returns { isCarousel, title?, items: [{ index, id, kind, label }] }
- *   fetchFallbackMedia(url) optional async — direct CDN URL when yt-dlp cannot access the post
+ *   fetchFallbackMedia(url, ctx) optional async — direct CDN URL when yt-dlp cannot access the post
  *                     returns { directUrl, title, audioUrl?, id?, durationSeconds?, hadWatermarkOnly? }
  *                     If audioUrl is set, directUrl is the video track and both share requestHeaders.
+ *                     ctx includes skipUrls, attemptedSources and an optional lookup signal.
  *   resolveSource(url, ctx) optional async — rewrite URL before metadata/download
  *                     (e.g. Spotify track → YouTube music video). ctx includes { run }.
  *                     returns { sourceUrl, title?, forceAttachment?, downloadMode?, formatProviderId? }

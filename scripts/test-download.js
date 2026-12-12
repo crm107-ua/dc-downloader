@@ -31,6 +31,14 @@ const FIXTURES = [
     url: 'https://www.youtube.com/watch?v=kU0QJNK345o',
   },
   {
+    name: 'youtube-403-radio',
+    url: 'https://www.youtube.com/watch?v=Jao12OGf_1k&list=RDJao12OGf_1k&start_radio=1',
+  },
+  {
+    name: 'youtube-403-watch',
+    url: 'https://www.youtube.com/watch?v=T48hvfMi3tg',
+  },
+  {
     name: 'tiktok',
     url: 'https://www.tiktok.com/@closepop/video/7653496247508028694',
   },

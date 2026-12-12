@@ -4,12 +4,14 @@
 function formatDownloadError(raw) {
   const original = String(raw || 'Error desconocido al descargar.').trim();
 
+  if (/^YouTube no ofreció una descarga utilizable/i.test(original)) return original;
+
   // Match known cases on the raw string first (cookie boilerplate shares the same line).
   if (/Sign in to confirm your age|may be inappropriate for some users/i.test(original)) {
     return 'YouTube bloquea este vídeo por edad. Se intentó fuente alternativa automáticamente; si falló, el vídeo no tiene CDN/público disponible.';
   }
   if (/Sign in to confirm you.?re not a bot|confirm you.?re not a bot/i.test(original)) {
-    return 'YouTube bloquea este host (bot-check). Prueba más tarde o configura COOKIES_FILE con cookies de una cuenta de YouTube.';
+    return 'YouTube solicitó una verificación al servidor. Prueba más tarde.';
   }
   if (/no hay fuente alternativa pública|bloquea este vídeo \(bot\/edad\)/i.test(original)) {
     return 'YouTube bloquea este vídeo (bot/edad) y no hay fuente alternativa pública desde este servidor.';

@@ -80,6 +80,7 @@ Usuario Discord
 ## Cola
 
 - Un solo encode/descarga a la vez (evita FFmpeg/yt-dlp pisándose).
+- El pipeline puede recorrer los perfiles de recuperación de un provider dentro del mismo job. Si conserva metadatos válidos al fallar la descarga, reutiliza la duración comprobada. Cada intento usa archivos distintos.
 - `position === 0` → no mostrar UI de cola (arranca ya).
 - Stages de progreso: `queued` | `metadata` | `download` | `compress` | `upload`.
 - Throttle ~1.8 s + heartbeat 4 s (embeds que no parecen “muertos”).

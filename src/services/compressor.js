@@ -20,10 +20,12 @@ function run(command, args, options = {}) {
   } = options;
 
   const resolvedCommand = resolveBin(command);
+  const ownProcessGroup = process.platform !== 'win32' && isYtDlpCommand(command);
 
   return new Promise((resolve, reject) => {
     const child = spawn(resolvedCommand, args, {
       windowsHide: true,
+      detached: ownProcessGroup,
       ...spawnOptions,
     });
 
@@ -31,6 +33,7 @@ function run(command, args, options = {}) {
     let stderr = '';
     let settled = false;
     let timer = null;
+    let timeoutError = null;
 
     const append = (current, text) => {
       const next = current + text;
@@ -47,15 +50,13 @@ function run(command, args, options = {}) {
 
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
+        timeoutError = new Error(`${resolvedCommand} exceeded timeout (${Math.round(timeoutMs / 1000)}s)`);
         try {
-          child.kill('SIGKILL');
+          if (ownProcessGroup && child.pid) process.kill(-child.pid, 'SIGKILL');
+          else child.kill('SIGKILL');
         } catch {
-          // ignore
+          // The process may already be closing.
         }
-        finish(
-          reject,
-          new Error(`${resolvedCommand} exceeded timeout (${Math.round(timeoutMs / 1000)}s)`)
-        );
       }, timeoutMs);
     }
 
@@ -79,6 +80,10 @@ function run(command, args, options = {}) {
     });
 
     child.on('close', (code) => {
+      if (timeoutError) {
+        finish(reject, timeoutError);
+        return;
+      }
       // yt-dlp exits 101 when --max-downloads is reached (intentional stop).
       if (code === 0 || (isYtDlpCommand(resolvedCommand) && code === 101)) {
         finish(resolve, { stdout, stderr, code });
@@ -125,11 +130,12 @@ async function probeVideo(filePath) {
     video.pix_fmt === 'yuv420p' &&
     (!video.sample_aspect_ratio || ['N/A', '0:1', '1:1'].includes(video.sample_aspect_ratio)) &&
     (!audio || audio.codec_name === 'aac');
-  return { duration, safeToCopy, isMp4: format.format_name.split(',').includes('mp4') };
+  return { duration, safeToCopy, hasAudio: Boolean(audio), isMp4: format.format_name.split(',').includes('mp4') };
 }
 
-async function probeDuration(filePath) {
-  const { duration } = await probeVideo(filePath);
+async function probeDuration(filePath, { requireAudio = false } = {}) {
+  const { duration, hasAudio } = await probeVideo(filePath);
+  if (requireAudio && !hasAudio) throw new Error('El archivo descargado no contiene una pista de audio válida.');
   return duration;
 }
 

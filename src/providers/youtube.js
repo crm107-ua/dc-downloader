@@ -67,6 +67,14 @@ const FRONTEND_APIS = [
   (id) => `https://yewtu.be/api/v1/videos/${id}`,
 ];
 
+const RECOVERABLE_ERRORS = [
+  /HTTP (?:Error )?(?:403|408|429|5\d\d)\b|timed? out|timeout|connection (?:reset|refused)|temporary failure/i,
+  /not a bot|confirm your age|age.restricted|LOGIN_REQUIRED|page needs to be reloaded/i,
+  /unable to download|requested format is not available|no video formats|(?:signature|challenge) solving failed/i,
+  /(?:failed|unable) to extract|player responses are invalid|no devolvió metadatos|duración verificable/i,
+  /no produjo un archivo|no contiene una pista|no se pudo leer la duración/i,
+];
+
 function extractVideoId(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -143,7 +151,7 @@ function pickFromPipedOrInvidious(payload) {
   };
 }
 
-async function innertubePlayer(videoId, client) {
+async function innertubePlayer(videoId, client, signal) {
   const body = {
     context: {
       client: {
@@ -176,24 +184,27 @@ async function innertubePlayer(videoId, client) {
         'X-YouTube-Client-Version': client.version,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     }
   );
   if (!res.ok) return null;
   return res.json();
 }
 
-async function tryInnertube(videoId, skip) {
+async function tryInnertube(videoId, skip, attempted, signal) {
   for (const client of INNERTUBE_CLIENTS) {
+    if (signal.aborted) return null;
+    if (attempted.has(client.name)) continue;
+    attempted.add(client.name);
     try {
-      const j = await innertubePlayer(videoId, client);
+      const j = await innertubePlayer(videoId, client, signal);
       if (!j) continue;
       const status = j.playabilityStatus && j.playabilityStatus.status;
       const streams = pickFallbackStreams([
         ...(j.streamingData?.formats || []).map((format) => ({ ...format, muxed: true })),
         ...(j.streamingData?.adaptiveFormats || []),
       ]);
-      if (streams && !skip.has(streams.directUrl) && (status === 'OK' || status === 'LIVE_STREAM_OFFLINE' || !status)) {
+      if (streams && !skip.has(streams.directUrl) && status === 'OK' && j.videoDetails?.isLive !== true) {
         const title =
           j.videoDetails?.title ||
           j.microformat?.playerMicroformatRenderer?.title?.simpleText ||
@@ -217,19 +228,23 @@ async function tryInnertube(videoId, skip) {
   return null;
 }
 
-async function tryFrontends(videoId, skip) {
+async function tryFrontends(videoId, skip, attempted, signal) {
   for (const build of FRONTEND_APIS) {
+    if (signal.aborted) return null;
     const url = build(videoId);
+    if (attempted.has(url)) continue;
+    attempted.add(url);
     try {
       const res = await fetch(url, {
         headers: { Accept: 'application/json', 'User-Agent': UA },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
       });
       if (!res.ok) continue;
       const text = await res.text();
       if (!text || text[0] !== '{') continue;
       const payload = JSON.parse(text);
-      if (payload.error) continue;
+      if (payload.error || payload.livestream === true || payload.liveNow === true ||
+          (payload.videoId && payload.videoId !== videoId)) continue;
       const picked = pickFromPipedOrInvidious(payload);
       if (picked && !skip.has(picked.directUrl)) {
         return {
@@ -246,74 +261,6 @@ async function tryFrontends(videoId, skip) {
     }
   }
   return null;
-}
-
-async function tryRockstarByTitle(videoId) {
-  // oEmbed works even when player is age-gated
-  let title = '';
-  try {
-    const r = await fetch(
-      `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&format=json`,
-      { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': UA } }
-    );
-    if (r.ok) {
-      const j = await r.json();
-      title = String(j.title || '');
-      const author = String(j.author_name || '');
-      if (!/rockstar/i.test(author) && !/grand theft auto|gta\s*vi|gta\s*6/i.test(title)) {
-        return null;
-      }
-    }
-  } catch {
-    return null;
-  }
-
-  try {
-    const r = await fetch('https://www.rockstargames.com/VI/media/videos', {
-      headers: { 'User-Agent': UA, Accept: 'text/html' },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!r.ok) return null;
-    const html = await r.text();
-    const urls = [];
-    const re = /https:\/\/media-rockstargames-com\.akamaized\.net\/[^"'\\\s]+\.mp4/gi;
-    let m;
-    while ((m = re.exec(html))) urls.push(m[0]);
-    if (!urls.length) return null;
-
-    const norm = title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    let best =
-      urls.find((u) => {
-        const slug = u.toLowerCase().replace(/[^a-z0-9]+/g, '');
-        return (
-          (norm.includes('extendedlook') && slug.includes('extendedlook')) ||
-          (norm.includes('trailer2') && slug.includes('trailer2')) ||
-          (norm.includes('trailer1') && slug.includes('trailer1'))
-        );
-      }) || null;
-
-    // Extended Look YouTube often maps to the streaming CDN (not the 14GB master)
-    if (!best && /extended\s*look/i.test(title)) {
-      return OFFICIAL_CDN_BY_ID.tJbzMqJGH4k
-        ? { ...OFFICIAL_CDN_BY_ID.tJbzMqJGH4k, id: videoId }
-        : null;
-    }
-
-    if (!best) best = urls[0];
-    return {
-      directUrl: best,
-      title: title || 'Rockstar Games',
-      id: videoId,
-      durationSeconds: null,
-      requestHeaders: {
-        Referer: 'https://www.rockstargames.com/',
-        Origin: 'https://www.rockstargames.com',
-        'User-Agent': UA,
-      },
-    };
-  } catch {
-    return null;
-  }
 }
 
 const provider = {
@@ -376,31 +323,59 @@ const provider = {
     return `https://www.youtube.com/watch?v=${id}`;
   },
   extraArgs() {
-    // YouTube bot-check needs a JS runtime (EJS) + non-WEB players. Node is always
-    // available in our hosts; remote ejs:github pulls solver scripts when missing.
-    // See https://github.com/yt-dlp/yt-dlp/wiki/EJS
+    // Let yt-dlp maintain the default clients and use its EJS challenge solver.
     return [
-      '--no-write-subs',
-      '--no-write-auto-subs',
       '-4',
+      '-N', '1',
       '--js-runtimes',
-      'node',
+      `node:${process.execPath}`,
       '--remote-components',
       'ejs:github',
-      '--extractor-args',
-      'youtube:player_client=android,web_embedded,tv,ios,web',
+      '--socket-timeout', '8',
+      '--retries', '1',
+      '--extractor-retries', '1',
+      '--fragment-retries', '1',
+      '--retry-sleep', 'http:1',
+      '--retry-sleep', 'fragment:1',
+      '--abort-on-unavailable-fragments',
     ];
   },
-  /**
-   * Cookieless recovery when yt-dlp hits age-gate / bot-check / login wall.
-   * ctx.skipUrls = Set of directUrl already tried (caller retries candidates).
-   */
+  ytdlpRecovery: {
+    requireDuration: true,
+    requireAudio: true,
+    metadataTimeoutMs: 30000,
+    fallbackAttempts: 3,
+    fallbackLookupMs: 25000,
+    profiles: [
+      { name: 'default' },
+      {
+        name: 'checked-progressive',
+        downloadArgs: ['--check-formats'],
+        format: 'b[height<=720]/bv*[height<=720]+ba/best',
+      },
+      {
+        name: 'alternate-clients',
+        args: ['--extractor-args', 'youtube:player_client=web_embedded,android_vr,web_safari'],
+        downloadArgs: ['--check-formats'],
+        format: 'b[height<=720]/bv*[height<=720]+ba/best',
+      },
+    ],
+    shouldRetry(error) {
+      return RECOVERABLE_ERRORS.some((pattern) => pattern.test(error.message));
+    },
+    exhaustedError(cause) {
+      return new Error('YouTube no ofreció una descarga utilizable desde el servidor tras probar varias rutas.', { cause });
+    },
+  },
+  /** Public sources after yt-dlp recovery. Keep discovery state per job. */
   async fetchFallbackMedia(pageUrl, ctx = {}) {
     const videoId = extractVideoId(pageUrl);
     if (!videoId) {
       throw new Error('No se pudo extraer el ID del vídeo de YouTube.');
     }
     const skip = ctx.skipUrls instanceof Set ? ctx.skipUrls : new Set(ctx.skipUrls || []);
+    const attempted = ctx.attemptedSources || new Set();
+    const signal = ctx.signal || AbortSignal.timeout(25000);
 
     const take = (candidate) => {
       if (!candidate || !candidate.directUrl) return null;
@@ -414,17 +389,11 @@ const provider = {
       if (hit) return hit;
     }
 
-    const fromInnertube = await tryInnertube(videoId, skip);
+    const innertubeSignal = AbortSignal.any([signal, AbortSignal.timeout(9000)]);
+    const fromInnertube = await tryInnertube(videoId, skip, attempted, innertubeSignal);
     if (fromInnertube) return fromInnertube;
-
-    const fromFrontend = await tryFrontends(videoId, skip);
+    const fromFrontend = await tryFrontends(videoId, skip, attempted, signal);
     if (fromFrontend) return fromFrontend;
-
-    const fromRockstar = await tryRockstarByTitle(videoId);
-    if (fromRockstar) {
-      const hit = take(fromRockstar);
-      if (hit) return hit;
-    }
 
     throw new Error(
       'No se encontró una fuente alternativa de YouTube con vídeo y audio.'

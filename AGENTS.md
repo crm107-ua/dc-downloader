@@ -141,7 +141,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Cookies | `.env` `COOKIES_*` | Meter cookies en código |
 | Cola / paralelismo | `jobQueue.js` | Quitar enqueue de `video.js` |
 | YouTube URL weird | `providers/youtube.js` `normalizeUrl` | Truncar stdout a mano |
-| YouTube age-gate / bot-check | `youtube.js` `extraArgs` + `fetchFallbackMedia`; downloader auth-wall → `-N 1` | Pedir `COOKIES_FILE` al usuario |
+| YouTube 403 / age-gate / bot-check | `youtube.js` `ytdlpRecovery` y `fetchFallbackMedia`; yt-dlp y EJS al día | Repetir el mismo perfil tras un 403 o pedir `COOKIES_FILE` al usuario |
 | Spotify → MV YouTube bot-check | `spotify.js` (Piped/Invidious) + format/fallback de YouTube | Pedir cookies YouTube |
 | Instagram carrusel | `instagram.js` `listMediaChoices` + UI en `video.js` | Forzar siempre el primer ítem |
 | Instagram freeze / VP9 | format `3/2/1` + compressor sin `-c copy` de no-H.264 | Mezclar DASH VP9 con stream copy |
@@ -167,6 +167,7 @@ Contrato mínimo (`contract.js`):
 - `formatSelector()` → string para `yt-dlp -f`
 - `extraArgs()` → `string[]`
 - Opcional: `analyzeMeta`, `normalizeUrl`, `resolveSource`, `resolveCaption`, `listMediaChoices`, `fetchFallbackMedia`
+- `ytdlpRecovery` configura perfiles de reintento y validaciones del provider. Los intentos se ejecutan en serie dentro del mismo job.
 - Si el fallback trae pistas separadas, `fetchFallbackMedia` devuelve `directUrl` para el vídeo y `audioUrl` para el audio. El pipeline las une y valida la pista de vídeo antes de entregar el archivo.
 
 Registry: `PROVIDERS` en `providers/index.js`.  
@@ -224,6 +225,7 @@ npm start
 npm run register
 npm run test:download
 npm run test:download -- youtube
+npm run test:download -- youtube-403
 npm run test:e2e
 npm run verify:bins
 ```
@@ -236,7 +238,7 @@ Salida CLI en `temp/test-out/`.
 
 - App PM2: **`dc-downloader`** (`ecosystem.config.js`).
 - Tras deploy: `pm2 restart dc-downloader` (re-registra commands al boot).
-- `PATH` con yt-dlp (a menudo `~/.local/bin`).
+- yt-dlp autocontenido en `bin/yt-dlp`, según `ecosystem.config.js`.
 - No tocar otros procesos PM2.
 - Un solo proceso con el mismo token.
 

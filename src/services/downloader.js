@@ -162,21 +162,25 @@ async function fetchMetadata(url, config, provider, downloadOptions = {}) {
     '--no-warnings',
     '--skip-download',
     '--print',
-    '%(.{id,title,duration,webpage_url})j',
+    '%(.{id,title,duration,webpage_url,live_status})j',
+    ...(downloadOptions.profile?.args || []),
     ...providerExtraArgs(provider, downloadOptions),
     ...cookiesArgs(config),
     url,
   ];
 
   try {
-    const { stdout } = await run('yt-dlp', printArgs, { timeoutMs: 90000 });
+    const { stdout } = await run('yt-dlp', printArgs, {
+      timeoutMs: provider?.ytdlpRecovery?.metadataTimeoutMs || 90000,
+    });
     const meta = parseDumpJson(stdout);
     if (meta && (meta.id || meta.title || meta.duration != null)) {
       return meta;
     }
-  } catch {
-    // Fallback below
+  } catch (err) {
+    if (provider?.ytdlpRecovery) throw err;
   }
+  if (provider?.ytdlpRecovery) throw new Error('yt-dlp no devolvió metadatos.');
 
   const args = [
     '--dump-json',
@@ -190,16 +194,19 @@ async function fetchMetadata(url, config, provider, downloadOptions = {}) {
   return parseDumpJson(stdout);
 }
 
-function assertDuration(meta, maxDurationSeconds) {
-  const duration = Number(meta.duration);
-  if (!Number.isFinite(duration)) {
+function assertDuration(meta, maxDurationSeconds, requireDuration = false) {
+  const duration = Number(meta.duration ?? NaN);
+  if (!Number.isFinite(duration) || (requireDuration && duration <= 0)) {
+    if (requireDuration) throw new Error('El vídeo no tiene una duración verificable antes de descargar.');
     return null;
   }
   if (duration > maxDurationSeconds) {
     const mins = Math.floor(maxDurationSeconds / 60);
-    throw new Error(
+    const error = new Error(
       `El video dura ${Math.round(duration)}s y el máximo permitido es ${maxDurationSeconds}s (~${mins} min).`
     );
+    error.code = 'MAX_DURATION';
+    throw error;
   }
   return duration;
 }
@@ -218,10 +225,8 @@ async function downloadRaw(
   const providerId = provider && provider.id ? provider.id : '';
   // YouTube googlevideo often 403s with multi-connection / aria2c — keep serial
   // even when the logical provider is Spotify (MV resolved to a YouTube URL).
-  const serialDownload =
-    Boolean(downloadOptions.forceSerialDownload) ||
-    providerId === 'youtube' ||
-    isYoutubeUrl(url);
+  const serialDownload = providerId === 'youtube' || isYoutubeUrl(url);
+  const profile = downloadOptions.profile;
   const args = [
     '--no-playlist',
     '--no-warnings',
@@ -236,18 +241,16 @@ async function downloadRaw(
         ? '16'
         : '8',
     ...providerExtraArgs(provider, downloadOptions),
+    ...(profile?.args || []),
+    ...(profile?.downloadArgs || []),
   ];
   if (canUseAria2cForUrl(url, providerId)) {
     args.push('--downloader', 'aria2c', '--downloader-args', 'aria2c:-x16 -s16 -k1M');
   }
-  if (downloadOptions.ytdlpExtractorArgs) {
-    args.push('--extractor-args', String(downloadOptions.ytdlpExtractorArgs));
-  }
-
   if (!isPhoto) {
     args.push(
       '-f',
-      providerFormatSelector(provider, durationSeconds, { hostedDelivery }),
+      profile?.format || providerFormatSelector(provider, durationSeconds, { hostedDelivery }),
       '--merge-output-format',
       'mp4'
     );
@@ -261,7 +264,7 @@ async function downloadRaw(
 
   let buffer = '';
   await run('yt-dlp', args, {
-    timeoutMs,
+    timeoutMs: Math.min(timeoutMs, downloadOptions.timeoutMs ?? Infinity),
     rollingBuffer: true,
     onStderr: (text) => {
       buffer += text;
@@ -281,7 +284,8 @@ async function downloadRaw(
 
 function findDownloadedFile(jobDir, jobId) {
   const entries = fs.readdirSync(jobDir);
-  const match = entries.find((name) => name.startsWith(jobId) && !name.endsWith('.json'));
+  const match = entries.find((name) => name.startsWith(`${jobId}.`) &&
+    !/\.(?:json|part(?:-Frag\d+)?|ytdl)$|\.f\d+\.[^.]+$/i.test(name));
   if (!match) {
     throw new Error('yt-dlp no produjo un archivo descargable.');
   }
@@ -292,7 +296,13 @@ function isImagePath(filePath) {
   return /\.(jpe?g|png|webp|gif)$/i.test(filePath);
 }
 
-async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, requestHeaders = null) {
+async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, requestHeaders = null, deadline = null) {
+  const remaining = () => {
+    if (deadline == null) return 45 * 60 * 1000;
+    const ms = deadline - Date.now();
+    if (ms <= 0) throw new Error('La descarga directa agotó el tiempo disponible.');
+    return ms;
+  };
   const headers =
     requestHeaders && typeof requestHeaders === 'object' ? { ...requestHeaders } : null;
   const playlist = isAdaptivePlaylistUrl(directUrl);
@@ -311,6 +321,7 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
       '-o',
       destPath,
       '--no-part',
+      ...(deadline == null ? [] : ['--socket-timeout', '8', '--retries', '1', '--force-overwrites']),
     ];
     if (headers) {
       for (const [key, value] of Object.entries(headers)) {
@@ -324,7 +335,7 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
         if (pct != null && typeof onDownloadPercent === 'function') onDownloadPercent(pct);
       };
       await run('yt-dlp', gvArgs, {
-        timeoutMs: 45 * 60 * 1000,
+        timeoutMs: remaining(),
         onStdout: onChunk,
         onStderr: onChunk,
       });
@@ -333,11 +344,12 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
         return;
       }
     } catch (gvErr) {
-      console.warn(`[direct] googlevideo yt-dlp falló: ${gvErr.message || gvErr}`);
+      console.warn(`[direct] googlevideo yt-dlp falló: ${errorDetail(gvErr)}`);
     }
     // Last resort: plain fetch
     const res = await fetch(directUrl, {
       redirect: 'follow',
+      signal: deadline == null ? undefined : AbortSignal.timeout(remaining()),
       headers: {
         'User-Agent':
           headers?.['User-Agent'] ||
@@ -406,13 +418,13 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
       }
       args.push(directUrl);
       if (typeof onDownloadPercent === 'function') onDownloadPercent(5);
-      await run('aria2c', args, { timeoutMs: 45 * 60 * 1000 });
+      await run('aria2c', args, { timeoutMs: remaining() });
       if (fs.existsSync(destPath) && fs.statSync(destPath).size > 0) {
         if (typeof onDownloadPercent === 'function') onDownloadPercent(100);
         return;
       }
     } catch (ariaErr) {
-      console.warn(`[direct] aria2c falló: ${ariaErr.message || ariaErr}`);
+      console.warn(`[direct] aria2c falló: ${errorDetail(ariaErr)}`);
     }
   }
 
@@ -427,6 +439,7 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
     '-o',
     destPath,
     '--no-part',
+    ...(deadline == null ? [] : ['--socket-timeout', '8', '--retries', '1', '--force-overwrites']),
   ];
   if (playlist) {
     // Separate video/audio representations (v.redd.it DASH). Merge to one MP4.
@@ -447,7 +460,7 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
       if (pct != null && typeof onDownloadPercent === 'function') onDownloadPercent(pct);
     };
     await run('yt-dlp', args, {
-      timeoutMs: 45 * 60 * 1000,
+      timeoutMs: remaining(),
       onStdout: onChunk,
       onStderr: onChunk,
     });
@@ -458,11 +471,12 @@ async function downloadDirectUrl(directUrl, destPath, onDownloadPercent, request
     return;
   } catch (ytErr) {
     if (playlist) throw ytErr;
-    console.warn(`[direct] yt-dlp falló, usando fetch: ${ytErr.message || ytErr}`);
+    console.warn(`[direct] yt-dlp falló, usando fetch: ${errorDetail(ytErr)}`);
   }
 
   const res = await fetch(directUrl, {
     redirect: 'follow',
+    signal: deadline == null ? undefined : AbortSignal.timeout(remaining()),
     headers: headers || undefined,
   });
   if (!res.ok) {
@@ -515,17 +529,8 @@ function isYoutubeUrl(url) {
   );
 }
 
-/** YouTube can fail at download time even when yt-dlp successfully read metadata. */
-function isYoutubeFallbackError(err) {
-  return /Sign in to confirm you.?re not a bot|Sign in to confirm your age|confirm you.?re not a bot|inappropriate for some users|age-restricted|LOGIN_REQUIRED|Use --cookies|bot check|not a bot\. This helps protect|the page needs to be reloaded/i.test(
-    String((err && err.message) || err || '')
-  );
-}
-
-function isYoutubeStream403Error(err) {
-  return /unable to download video data:\s*HTTP Error 403|HTTP Error 403:\s*Forbidden|Descarga directa falló \(HTTP 403\)/i.test(
-    String((err && err.message) || err || '')
-  );
+function errorDetail(err) {
+  return String(err.message || err).replace(/https?:\/\/[^\s'"]+/g, '[URL]').slice(-1200);
 }
 
 async function resolveFallbackMedia(provider, resolvedUrl, extra = {}) {
@@ -535,9 +540,6 @@ async function resolveFallbackMedia(provider, resolvedUrl, extra = {}) {
   return provider.fetchFallbackMedia(resolvedUrl, { run, ...extra });
 }
 
-/**
- * Try several cookieless candidates until one downloads (datacenter IPs often 403 the first googlevideo URL).
- */
 async function downloadViaFallbackCandidates({
   provider,
   resolvedUrl,
@@ -545,14 +547,18 @@ async function downloadViaFallbackCandidates({
   jobId,
   onProgress,
   durationCap,
+  knownDuration,
   platform,
 }) {
+  const recovery = provider.ytdlpRecovery;
+  const attemptedSources = new Set();
   const tried = new Set();
   let lastErr = null;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+  for (let attempt = 0; attempt < (recovery?.fallbackAttempts || 8); attempt += 1) {
     let fb;
     try {
-      fb = await resolveFallbackMedia(provider, resolvedUrl, { skipUrls: tried });
+      const signal = recovery && AbortSignal.timeout(recovery.fallbackLookupMs);
+      fb = await resolveFallbackMedia(provider, resolvedUrl, { skipUrls: tried, attemptedSources, signal });
     } catch (err) {
       lastErr = err;
       break;
@@ -566,30 +572,34 @@ async function downloadViaFallbackCandidates({
       break;
     }
     tried.add(fb.directUrl);
-    if (fb.durationSeconds != null) {
-      assertDuration({ duration: fb.durationSeconds }, durationCap);
+    const duration = Number(fb.durationSeconds) > 0 ? fb.durationSeconds : knownDuration;
+    if (recovery?.requireDuration && !(Number(duration) > 0)) {
+      lastErr = new Error('La fuente alternativa no tiene una duración verificable antes de descargar.');
+      continue;
     }
+    if (duration != null) assertDuration({ duration }, durationCap);
+    const deadline = recovery ? Date.now() + (duration > 300 ? 180000 : 45000) : null;
     const rawPath = fb.audioUrl ? path.join(jobDir, `${jobId}.mkv`) : fallbackDestPath(jobDir, jobId, fb);
     const videoPath = fb.audioUrl ? path.join(jobDir, `${jobId}-video`) : rawPath;
     const audioPath = path.join(jobDir, `${jobId}-audio`);
     try {
-      console.log(
-        `[${platform}] fallback candidate ${attempt + 1}: ${String(fb.directUrl).slice(0, 64)}…`
-      );
+      console.log(`[${platform}] fallback candidate ${attempt + 1}: ${new URL(fb.directUrl).hostname}`);
       await downloadDirectUrl(
         fb.directUrl,
         videoPath,
         (dlPct) => {
           onProgress(mapRange(dlPct, 8, fb.audioUrl ? 60 : 72), 'download');
         },
-        fb.requestHeaders || null
+        fb.requestHeaders || null,
+        deadline
       );
       if (fb.audioUrl) {
         await downloadDirectUrl(
           fb.audioUrl,
           audioPath,
           (dlPct) => onProgress(mapRange(dlPct, 60, 71), 'download'),
-          fb.requestHeaders || null
+          fb.requestHeaders || null,
+          deadline
         );
         await run(
           'ffmpeg',
@@ -601,12 +611,12 @@ async function downloadViaFallbackCandidates({
         );
       }
       if (!isImagePath(rawPath) && fb.mediaKind !== 'image' && fb.mediaKind !== 'photo') {
-        await probeDuration(rawPath);
+        await probeDuration(rawPath, { requireAudio: recovery?.requireAudio });
       }
       return { fb, rawPath };
     } catch (err) {
       lastErr = err;
-      console.warn(`[${platform}] fallback candidate failed: ${err.message || err}`);
+      console.warn(`[${platform}] fallback candidate failed: ${errorDetail(err)}`);
       try {
         fs.rmSync(rawPath, { force: true });
       } catch {
@@ -627,170 +637,93 @@ async function runYtdlpVideoPipeline({
   provider,
   config,
   downloadOptions,
-  qualityMode,
+  r2Ready,
   platform,
   jobDir,
   jobId,
   onProgress,
-  maxDurationSeconds,
 }) {
-  const durationCap =
-    Number.isFinite(maxDurationSeconds) && maxDurationSeconds > 0
-      ? maxDurationSeconds
-      : config.maxDurationSeconds;
-  let meta = { title: 'media', id: jobId };
-  let preDuration = null;
-  let usedFallback = false;
-  let fallbackAnalysis = {};
-  if (downloadOptions.mediaKind !== 'photo') {
+  const recovery = provider.ytdlpRecovery;
+  const durationCap = config.maxDurationSeconds;
+  const isPhoto = downloadOptions.mediaKind === 'photo';
+  const profiles = recovery?.profiles || [{ name: 'default' }];
+  let meta;
+  let preDuration;
+  let downloadDeadline;
+  let startedDownload = false;
+
+  const startDownload = async () => {
+    if (startedDownload) return;
+    startedDownload = true;
+    await onProgress(8, 'metadata');
+    await onProgress(8, 'download');
+  };
+
+  for (const [index, profile] of profiles.entries()) {
+    const attemptOptions = { ...downloadOptions, profile };
+    const prefix = `${jobId}-${index}`;
+    let stage = 'metadata';
     try {
-      meta = await fetchMetadata(resolvedUrl, config, provider, downloadOptions);
-    } catch (err) {
-      if (typeof provider.fetchFallbackMedia !== 'function') throw err;
-      console.warn(`[${platform}] yt-dlp metadata failed, trying fallback: ${err.message || err}`);
-      // Defer actual download to the fallback candidate loop below (set a placeholder).
-      usedFallback = { _pendingCandidates: true, title: 'media', id: jobId };
-      meta = { title: 'media', id: jobId };
-      fallbackAnalysis = {};
-    }
-    if (!usedFallback) {
-      preDuration = assertDuration(meta, durationCap);
-      if (preDuration != null) {
-        console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
-      } else {
-        console.log(`[${platform}] duration missing in metadata; will verify after download`);
+      if (!isPhoto && !meta) {
+        const candidate = await fetchMetadata(resolvedUrl, config, provider, attemptOptions);
+        if (recovery?.requireDuration && ['is_live', 'is_upcoming', 'post_live'].includes(candidate.live_status)) {
+          throw new Error('El directo sigue en emisión o en preparación. Prueba cuando esté disponible como vídeo.');
+        }
+        preDuration = assertDuration(candidate, durationCap, recovery?.requireDuration);
+        meta = candidate;
+        if (preDuration != null) console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
       }
-    }
-  } else {
-    console.log(`[${platform}] photo item — skipping video duration check`);
-  }
 
-  await onProgress(8, 'metadata');
-
-  const outTemplate = path.join(jobDir, `${jobId}.%(ext)s`);
-  let rawPath;
-
-  console.log(`[${platform}] downloading...`);
-  await onProgress(8, 'download');
-
-  if (usedFallback && (usedFallback.directUrl || usedFallback._pendingCandidates)) {
-    const got = await downloadViaFallbackCandidates({
-      provider,
-      resolvedUrl,
-      jobDir,
-      jobId,
-      onProgress,
-      durationCap,
-      platform,
-    });
-    usedFallback = got.fb;
-    rawPath = got.rawPath;
-    meta = {
-      title: got.fb.title || meta.title,
-      id: got.fb.id || meta.id || jobId,
-      duration: got.fb.durationSeconds,
-      description: got.fb.description || got.fb.caption || meta.description || '',
-      caption: got.fb.caption || got.fb.description || meta.caption || '',
-    };
-    preDuration = got.fb.durationSeconds;
-    fallbackAnalysis = { hadWatermarkOnly: Boolean(got.fb.hadWatermarkOnly) };
-  } else {
-    try {
+      await startDownload();
+      stage = 'download';
+      const hostedDelivery = r2Ready && preDuration > config.r2LongVideoSeconds;
+      if (recovery && !hostedDelivery && !downloadDeadline) downloadDeadline = Date.now() + 300000;
+      const timeLeft = downloadDeadline == null ? undefined : downloadDeadline - Date.now();
+      if (timeLeft != null && timeLeft <= 0) break;
+      console.log(`[${platform}] downloading (${profile.name})...`);
       await downloadRaw(
         resolvedUrl,
         provider,
-        outTemplate,
+        path.join(jobDir, `${prefix}.%(ext)s`),
         config,
-        (dlPct) => {
-          onProgress(mapRange(dlPct, 8, 72), 'download');
-        },
+        (pct) => onProgress(mapRange(pct, 8, 72), 'download'),
         preDuration,
-        downloadOptions
+        { ...attemptOptions, hostedDelivery, timeoutMs: index > 0 ? Math.min(timeLeft ?? Infinity, 120000) : timeLeft }
       );
-      rawPath = findDownloadedFile(jobDir, jobId);
+      const rawPath = findDownloadedFile(jobDir, prefix);
+      const probedDuration = recovery?.requireAudio ? await probeDuration(rawPath, { requireAudio: true }) : null;
+      await onProgress(72, 'download');
+      return { meta: meta || { title: 'media', id: jobId }, rawPath, probedDuration };
     } catch (err) {
-      // YouTube stream 403: retry once (serial + alternate clients). Do NOT fall back to
-      // Innertube googlevideo URLs — those also 403 and surface as "Descarga directa 403".
-      const youtubeish = platform === 'youtube' || isYoutubeUrl(resolvedUrl);
-      if (youtubeish && isYoutubeStream403Error(err)) {
-        console.warn(`[${platform}] stream 403, retrying once (serial)...`);
-        try {
-          await downloadRaw(
-            resolvedUrl,
-            provider,
-            outTemplate,
-            config,
-            (dlPct) => {
-              onProgress(mapRange(dlPct, 8, 72), 'download');
-            },
-            preDuration,
-            {
-              ...downloadOptions,
-              forceSerialDownload: true,
-            }
-          );
-          rawPath = findDownloadedFile(jobDir, jobId);
-        } catch (retryErr) {
-          if (typeof provider.fetchFallbackMedia === 'function') {
-            console.warn(`[${platform}] 403 retry failed, trying cookieless fallback...`);
-            const got = await downloadViaFallbackCandidates({
-              provider,
-              resolvedUrl,
-              jobDir,
-              jobId,
-              onProgress,
-              durationCap,
-              platform,
-            });
-            usedFallback = got.fb;
-            rawPath = got.rawPath;
-            meta = {
-              title: got.fb.title || meta.title,
-              id: got.fb.id || meta.id || jobId,
-              duration: got.fb.durationSeconds,
-              description: got.fb.description || got.fb.caption || '',
-              caption: got.fb.caption || got.fb.description || '',
-            };
-            fallbackAnalysis = { hadWatermarkOnly: Boolean(got.fb.hadWatermarkOnly) };
-          } else {
-            throw new Error(
-              `YouTube bloqueó la descarga del stream (403). Prueba de nuevo en unos minutos.`
-            );
-          }
-        }
-      } else if (
-        typeof provider.fetchFallbackMedia === 'function' &&
-        (!youtubeish || isYoutubeFallbackError(err))
-      ) {
-        console.warn(`[${platform}] yt-dlp download failed, trying fallback: ${err.message || err}`);
-        const got = await downloadViaFallbackCandidates({
-          provider,
-          resolvedUrl,
-          jobDir,
-          jobId,
-          onProgress,
-          durationCap,
-          platform,
-        });
-        usedFallback = got.fb;
-        rawPath = got.rawPath;
-        meta = {
-          title: got.fb.title || meta.title,
-          id: got.fb.id || meta.id || jobId,
-          duration: got.fb.durationSeconds,
-          description: got.fb.description || got.fb.caption || '',
-          caption: got.fb.caption || got.fb.description || '',
-        };
-        fallbackAnalysis = { hadWatermarkOnly: Boolean(got.fb.hadWatermarkOnly) };
-      } else {
-        throw err;
-      }
+      if (err.code === 'MAX_DURATION' || (recovery ? !recovery.shouldRetry(err) : !provider.fetchFallbackMedia)) throw err;
+      console.warn(`[${platform}] yt-dlp ${stage} (${profile.name}) failed: ${errorDetail(err)}`);
     }
   }
 
+  await startDownload();
+  let got;
+  try {
+    got = await downloadViaFallbackCandidates({
+      provider, resolvedUrl, jobDir, jobId, onProgress, durationCap, knownDuration: preDuration, platform,
+    });
+  } catch (err) {
+    if (!recovery || err.code === 'MAX_DURATION') throw err;
+    console.warn(`[${platform}] fallback exhausted: ${errorDetail(err)}`);
+    throw recovery.exhaustedError(err);
+  }
   await onProgress(72, 'download');
-
-  return { meta, rawPath, fallbackAnalysis, qualityMode, usedFallback, preDuration };
+  const { fb, rawPath } = got;
+  return {
+    meta: {
+      title: fb.title || meta?.title || 'media',
+      id: fb.id || meta?.id || jobId,
+      duration: fb.durationSeconds ?? preDuration,
+      description: fb.description || fb.caption || meta?.description || '',
+      caption: fb.caption || fb.description || meta?.caption || '',
+    },
+    rawPath,
+    fallbackAnalysis: { hadWatermarkOnly: Boolean(fb.hadWatermarkOnly) },
+  };
 }
 
 /** Discord embed description hard limit — never invent "…" mid-caption. */
@@ -942,6 +875,7 @@ async function downloadAndPrepare(url, options = {}) {
               typeof formatDonor.fetchFallbackMedia === 'function'
                 ? formatDonor.fetchFallbackMedia.bind(formatDonor)
                 : provider.fetchFallbackMedia,
+            ytdlpRecovery: formatDonor.ytdlpRecovery || provider.ytdlpRecovery,
           };
         }
       }
@@ -959,23 +893,6 @@ async function downloadAndPrepare(url, options = {}) {
       console.log(
         `[${platform}] carousel item=${downloadOptions.playlistItem} kind=${downloadOptions.mediaKind}`
       );
-    }
-
-    // Peek duration from metadata when possible so long clips download at full quality.
-    let hostedDelivery = false;
-    if (r2Ready && downloadOptions.mediaKind !== 'photo' && !downloadOptions._directSourceUrl) {
-      try {
-        const earlyMeta = await fetchMetadata(resolvedUrl, config, provider, downloadOptions);
-        const earlyDur = Number(earlyMeta && earlyMeta.duration);
-        if (Number.isFinite(earlyDur) && earlyDur > config.r2LongVideoSeconds) {
-          hostedDelivery = true;
-          console.log(
-            `[${platform}] duration ${Math.round(earlyDur)}s > ${config.r2LongVideoSeconds}s → R2 high-quality path`
-          );
-        }
-      } catch {
-        // Age-gate / login: pipeline fallback still probes duration after download for R2.
-      }
     }
 
     let pipeline;
@@ -1002,16 +919,15 @@ async function downloadAndPrepare(url, options = {}) {
         resolvedUrl,
         provider,
         config,
-        downloadOptions: { ...downloadOptions, hostedDelivery },
-        qualityMode,
+        downloadOptions,
+        r2Ready,
         platform,
         jobDir,
         jobId,
         onProgress,
-        maxDurationSeconds: durationCap,
       });
     }
-    const { meta, rawPath, fallbackAnalysis } = pipeline;
+    const { meta, rawPath, probedDuration, fallbackAnalysis = {} } = pipeline;
     if (titleOverride) meta.title = titleOverride;
 
     // Spotify resolves to YouTube; don't paste the YT description as "post text".
@@ -1041,7 +957,7 @@ async function downloadAndPrepare(url, options = {}) {
       };
     }
 
-    const probed = await probeDuration(rawPath);
+    const probed = probedDuration ?? await probeDuration(rawPath);
     const needsR2 =
       !forceAttachment && Number.isFinite(probed) && probed > config.r2LongVideoSeconds;
     const useR2 = needsR2 && r2Ready;

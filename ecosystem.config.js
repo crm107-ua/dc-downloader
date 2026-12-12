@@ -7,8 +7,8 @@ module.exports = {
       interpreter: 'node',
       env: {
         PATH: '/home/carlos/.local/bin:/usr/local/bin:/usr/bin:/bin',
-        // Prefer modern yt-dlp (avoids googlevideo 403 from old /usr/local/bin).
-        YT_DLP_BIN: '/home/carlos/.local/bin/yt-dlp',
+        // Keep the tested yt-dlp version scoped to this bot.
+        YT_DLP_BIN: '/var/www/html/dc-downloader/bin/yt-dlp',
         // BOT_OFFLINE: '1', // uncomment → "Servidor apagado, prueba más tarde."
       },
     },

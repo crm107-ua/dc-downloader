@@ -9,7 +9,7 @@
 | Reddit **sin audio** | Debe usarse DASH/HLS (vídeo+audio); CMAF suele ser vídeo solo — ver `providers/reddit.js` |
 | TikTok / Instagram fallan | `yt-dlp -U`; TikTok necesita `curl_cffi`; IG/TikTok tienen fallback sin cookies |
 | Vídeo IG congelado (audio sí) | Salida H.264 progressive; compressor no hace `-c copy` de VP9/AV1 |
-| YouTube 403 / JSON raro | Actualizar yt-dlp; `extraArgs` / `fetchFallbackMedia` del provider |
+| YouTube 403 / error del solucionador de firmas | [Verificar el ejecutable y probar ambos casos de regresión](#youtube-403) |
 | Spotify ~30 s | Preview rechazado a propósito; buscar MV de duración ≈ track |
 | Spoiler no tapa | Debe ser `attachment.setSpoiler(true)`, no `{ spoiler: true }` en el ctor |
 | Barra «En cola» | Normal: otro `/video` activo |
@@ -18,6 +18,19 @@
 | Adjunto > límite Discord | `MAX_FILE_SIZE_MB` no debe superar el límite real del servidor |
 
 ---
+
+## YouTube 403
+
+En el VPS, comprueba el ejecutable que usa PM2. El yt-dlp del sistema puede tener una versión distinta.
+
+```bash
+./bin/yt-dlp --version
+node --version
+npm run test:download -- youtube-403
+pm2 logs dc-downloader --lines 80 --nostream
+```
+
+Los registros indican si fallaron los metadatos o la descarga y qué perfil se usó. Si aparecen errores de firma o del reproductor, verifica primero yt-dlp y EJS. La versión `2026.12.06` corrigió el fallo reproducido con `Jao12OGf_1k` y `T48hvfMi3tg`. El caso de radio dura 303 segundos y la prueba requiere R2 con el umbral habitual de 300 segundos. [Cambios de yt-dlp 2026.12.06](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06)
 
 ## Ver también
 

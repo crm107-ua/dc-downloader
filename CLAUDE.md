@@ -14,6 +14,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 
 - Providers aislados: nada de `if (platform === …)` en downloader/compressor/comandos.
 - Cola global: un solo FFmpeg/yt-dlp a la vez (`jobQueue`).
+- Los reintentos de YouTube se configuran en `src/providers/youtube.js` y se ejecutan en el job original.
 - Duración **antes** de descargar; adjunto ≤ `MAX_FILE_SIZE_MB` (salvo R2 >5 min).
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).

@@ -4,11 +4,11 @@
 
 ## Requisitos
 
-- Node.js **≥ 20**
+- Node.js **≥ 20** para el bot. Para YouTube, usa **Node.js ≥ 22** o Deno **≥ 2.3** para el [solucionador EJS de yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
 - [FFmpeg](https://ffmpeg.org/) y [yt-dlp](https://github.com/yt-dlp/yt-dlp) en `PATH` (o rutas vía env / `bin/`)
 - App Discord (token + Application ID)
 
-Mantén yt-dlp al día: `yt-dlp -U`.
+Mantén yt-dlp al día. Los ejecutables oficiales se actualizan con `yt-dlp -U`. Confirma la ruta activa con `npm run verify:bins`.
 
 ---
 
@@ -78,11 +78,12 @@ Config: [`ecosystem.config.js`](../ecosystem.config.js). App: **`dc-downloader`*
 
 ```bash
 pm2 start ecosystem.config.js
-pm2 restart dc-downloader
+pm2 restart ecosystem.config.js --only dc-downloader --update-env
 pm2 logs dc-downloader
 ```
 
-- `PATH` de PM2 debe incluir yt-dlp (a menudo `~/.local/bin`).
+- Instala el ejecutable oficial `yt-dlp_linux` como `bin/yt-dlp`, la ruta que configura PM2 para este bot. El ejecutable autocontenido incluye EJS y funciona sin actualizar el Python de Ubuntu 22.04. Comprueba el SHA-256 publicado con la [release](https://github.com/yt-dlp/yt-dlp/releases/latest).
+- Para actualizar el ejecutable, prueba una copia con `./yt-dlp -U` y los casos de YouTube antes de sustituir `bin/yt-dlp`.
 - Tras deploy de JS: `pm2 restart dc-downloader` (re-registra commands al boot).
 - **No** reiniciar ni parar otros procesos PM2 del mismo host.
 - Un solo proceso con el mismo token (no local + prod a la vez).
@@ -95,6 +96,8 @@ pm2 logs dc-downloader
 ```bash
 npm run test:download
 npm run test:download -- youtube
+npm run test:download -- youtube-403
+node --test scripts/test-youtube-fallback.js
 npm run test:e2e
 npm run test:e2e -- spotify_amor
 npm run verify:bins

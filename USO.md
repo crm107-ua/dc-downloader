@@ -71,6 +71,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 - Barra de progreso mientras descarga y comprime
 - Al terminar: card del usuario (avatar + nombre) + media
 - Con `descripcion`, el texto del post va en esa card
+- Los enlaces de radio de YouTube descargan el vídeo indicado en `v`. Si falla una ruta de descarga, el bot prueba otras automáticamente.
 - Más detalle de opciones: [`docs/commands.md`](docs/commands.md)
 
 by Wanikoko

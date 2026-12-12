@@ -14,6 +14,7 @@ Contrato documentado en [`src/providers/contract.js`](../src/providers/contract.
 | `hosts` y/o `matches(host)` | Sí | Matching de hostname |
 | `formatSelector()` | Sí | String para `yt-dlp -f` |
 | `extraArgs(opts)` | Sí | Flags extra yt-dlp (`playlistItem`, `mediaKind`, …) |
+| `ytdlpRecovery` | No | Perfiles ordenados de yt-dlp, errores recuperables y requisitos de duración/audio. |
 | `normalizeUrl(url)` | No | Limpia tracking / canonicaliza |
 | `analyzeMeta(meta)` | No | p. ej. watermark TikTok |
 | `listMediaChoices(url, ctx)` | No | Carruseles → items `{ index, kind, label }` |
@@ -33,7 +34,7 @@ Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `suppor
 |------------|--------------|--------|-------|
 | **X / Twitter** | `x.com`, `twitter.com` | `FAST_FORMAT` ≤1080p H.264 | Caption vía fxtwitter; cookies opcionales |
 | **Reddit** | `reddit.com`, `old.reddit.com`, `redd.it` (posts y `/s/`) | Preferir **DASH/HLS** (vídeo+audio); CMAF suele ser **solo vídeo** | `fetchFallbackMedia` si JSON anti-bot / 403 `i.redd.it`; no pedir cookies al usuario |
-| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | `YOUTUBE_FORMAT` AVC+M4A | Age-gate / bot-check → `fetchFallbackMedia`, que prefiere vídeo con audio integrado y combina las pistas adaptativas si vienen separadas. |
+| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | `YOUTUBE_FORMAT` AVC+M4A | Clientes predeterminados → formatos comprobados y preferencia por una pista combinada → clientes alternativos → fuentes públicas. Verifica duración antes de descargar y vídeo con audio antes de entregar. |
 | **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies |
 | **Instagram** | `instagram.com`, `instagr.am` | Progressive `3/2/1` H.264 (no DASH VP9) | Carruseles → Select Menu; rate-limit / Restricted / login → soft-fail carrusel + `fetchFallbackMedia` (downloadgram/instasave, reintentos) |
 | **Facebook** | `facebook.com`, `fb.watch` | `hd/sd` progressive | `normalizeUrl` unifica reel/watch |
@@ -57,7 +58,7 @@ No hace falta tocar downloader, compressor ni Discord.
 | Caso | Dónde | Qué no hacer |
 |------|-------|--------------|
 | Reddit mudo | Preferir DASH antes que CMAF | Preferir CMAF “porque es un solo MP4” |
-| YouTube bot-check | `youtube.js` + downloader serie | Pedir `COOKIES_FILE` al usuario de Discord |
+| YouTube 403 / bot-check | `youtube.js` y su configuración `ytdlpRecovery` | Pedir `COOKIES_FILE` al usuario de Discord |
 | Spotify preview corto | `spotify.js` `resolveSource` duración ≥55% track | Aceptar `smart-preview-clips` ~30 s |
 | IG freeze (audio sí) | Format progressive + no `-c copy` VP9 | Mezclar DASH VP9 con stream copy |
 | IG rate-limit / Restricted | Skip carrusel en `/reel/`·`/tv/`; soft-fail en `/p/`; `fetchFallbackMedia` multi-API | Abortar `/video` en “No se pudo preparar el carrusel”; sondear carrusel en reels |

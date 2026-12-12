@@ -27,6 +27,10 @@ function resolveFfmpegBin() {
     'C:\\ffmpeg\\bin\\ffmpeg.exe',
   ]);
   if (system) return system;
+  const local = firstExisting([
+    path.join(__dirname, '..', '..', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'),
+  ]);
+  if (local) return local;
   try {
     const fromNpm = require('ffmpeg-static');
     if (fromNpm && fs.existsSync(fromNpm)) return fromNpm;
