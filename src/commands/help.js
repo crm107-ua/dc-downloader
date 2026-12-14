@@ -52,7 +52,7 @@ async function execute(interaction) {
           'Usa **programar** en `/video` o escribe `/programar hora:20:30 texto:Tu mensaje`.',
           'En **gif** pega un enlace HTTPS a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor.',
           'Puedes usar el enlace solo o junto con **texto**, **video** o **imagen**.',
-          'La publicación se envía en este canal a la hora indicada en Madrid.',
+          'La publicación se envía en este canal a la hora indicada.',
           'Si el bot está apagado a esa hora, publica lo pendiente cuando se vuelve a conectar.',
         ].join('\n'),
       },

@@ -8,6 +8,7 @@ const { scheduleTempCleanup } = require('./tempCleanup');
 
 const MIB = 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.png', '.gif', '.webp']);
+const DISCORD_ATTACHMENT_ORIGINS = new Set(['https://cdn.discordapp.com', 'https://media.discordapp.net']);
 
 function attachmentLimit(config, sizeLimit) {
   return Math.min(config.maxFileSizeBytes, 10 * MIB, sizeLimit || Infinity);
@@ -43,10 +44,11 @@ async function mediaFormat(file) {
   throw new Error('Adjunta un vídeo MP4, MOV, WebM, MKV o AVI, o una imagen JPG, PNG, GIF o WebP.');
 }
 
-async function fetchAttachment(attachment, output) {
-  const url = new URL(attachment.url);
-  if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname) ||
-      !url.pathname.startsWith('/attachments/')) {
+async function fetchAttachment(attachment, output, { kind, traceId }) {
+  const url = URL.canParse(attachment.url) ? new URL(attachment.url) : null;
+  if (!url || !DISCORD_ATTACHMENT_ORIGINS.has(url.origin) || url.username || url.password ||
+      !/^\/(?:attachments|ephemeral-attachments)\//.test(url.pathname)) {
+    console.warn(`[upload] request=${traceId} kind=${kind} reason=invalid_discord_attachment_url`);
     throw new Error('El adjunto de Discord no es válido.');
   }
   let bytes = 0;
@@ -57,12 +59,15 @@ async function fetchAttachment(attachment, output) {
       callback(null, chunk);
     },
   });
+  let response;
   try {
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+    response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
     if (!response.ok || !response.body) throw new Error('Descarga del adjunto fallida.');
     await pipeline(Readable.fromWeb(response.body), count, createWriteStream(output, { flags: 'wx', mode: 0o600 }));
     if (bytes !== attachment.size) throw new Error('Descarga del adjunto incompleta.');
-  } catch {
+  } catch (err) {
+    const reason = err.cause?.code || err.code || err.name;
+    console.warn(`[upload] request=${traceId} kind=${kind} status=${response?.status ?? '-'} reason=${reason}`);
     throw new Error('No se pudo guardar el adjunto de Discord. Vuelve a adjuntarlo e inténtalo de nuevo.');
   }
 }
@@ -78,7 +83,7 @@ async function prepareUploadedMedia(attachment, config, { kind, sizeLimit, trace
   try {
     const source = path.join(jobDir, 'source');
     await onProgress(5, 'download');
-    await fetchAttachment(attachment, source);
+    await fetchAttachment(attachment, source, { kind, traceId });
     const ext = await mediaFormat(source);
     const image = IMAGE_EXTENSIONS.has(ext);
     if (kind === 'video' && image) throw new Error('Usa el campo imagen para subir una imagen o un GIF.');

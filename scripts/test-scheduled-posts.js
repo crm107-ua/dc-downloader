@@ -155,7 +155,9 @@ test('slash commands publish immediately or keep the prepared card and media for
   assert.equal(saved[0][0].text, 'Texto del vídeo');
   assert.equal(saved[0][0].spoiler, true);
   assert.equal(saved[1][0].text, 'Aviso');
-  assert.match(scheduled.replies.at(-1).content, /hora de Madrid/);
+  for (const command of [scheduled, text]) {
+    assert.match(command.replies.at(-1).content, /^Guardado para el \*\*.+\*\* en este canal\.$/);
+  }
   assert.equal(cleanupCount, 2);
 });
 
@@ -248,7 +250,7 @@ test('/programar rejects an oversized video before fetching it', async (t) => {
   assert.match(large.replies.at(-1).content, /vídeo original supera el límite de 12,5 MB/);
 });
 
-test('/programar combines text, gallery video and animated GIF, and cleans both copies after sending', async (t) => {
+test('/programar saves signed Discord video and image uploads and accepts a regular GIF attachment', async (t) => {
   const { programar } = require('../src/commands');
   const config = await workspace(t);
   const previous = { TEMP_DIR: process.env.TEMP_DIR, R2_ENABLED: process.env.R2_ENABLED };
@@ -272,12 +274,26 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
     '-f', 'lavfi', '-i', 'sine=frequency=440',
     '-t', '2', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', input,
   ]);
+  const picture = path.join(config.dir, 'fixture.png');
+  await run('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc=size=32x32:rate=1', '-frames:v', '1', '-threads', '1', picture]);
   const animation = path.join(config.dir, 'fixture.gif');
   await run('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=size=32x32:rate=5', '-t', '1', animation]);
-  const [videoBytes, gifBytes] = await Promise.all([fs.readFile(input), fs.readFile(animation)]);
-  const video = { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: videoBytes.length };
-  const imagen = { url: 'https://cdn.discordapp.com/attachments/1/3/gif', size: gifBytes.length };
-  t.mock.method(globalThis, 'fetch', async (url) => new Response(url.href === video.url ? videoBytes : gifBytes));
+  const [videoBytes, pictureBytes, gifBytes] = await Promise.all([
+    fs.readFile(input), fs.readFile(picture), fs.readFile(animation),
+  ]);
+  const video = {
+    url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/clip.mp4?ex=test&is=test&hm=video', size: videoBytes.length,
+  };
+  const imagen = {
+    url: 'https://media.discordapp.net/ephemeral-attachments/1/3/foto.png?ex=test&is=test&hm=image', size: pictureBytes.length,
+  };
+  const regularGif = { url: 'https://cdn.discordapp.com/attachments/1/4/animacion.gif?hm=gif', size: gifBytes.length };
+  const fixtures = new Map([[video.url, videoBytes], [imagen.url, pictureBytes], [regularGif.url, gifBytes]]);
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.ok(fixtures.has(url.href), 'The complete signed URL must be used');
+    return new Response(fixtures.get(url.href));
+  });
   const gif = 'https://example.com/aplausos.GIF?size=512';
   const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', gif }, { video, imagen });
   combined.attachmentSizeLimit = 160 * 1024;
@@ -293,7 +309,7 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
     { codec_name: 'h264', width: 480, height: 854 }, { codec_name: 'aac' },
   ]);
 
-  const gifOnly = interaction(imageId, { hora: '20:30' }, { imagen });
+  const gifOnly = interaction(imageId, { hora: '20:30' }, { imagen: regularGif });
   await programar.execute(gifOnly, ctx);
   assert.match(gifOnly.replies.at(-1).content, /Guardado para/);
   assert.deepEqual(await fs.readFile(path.join(config.scheduleDir, imageId, 'media.gif')), gifBytes);
@@ -302,8 +318,8 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   assert.equal(sent.length, 2);
   assert.equal(sent[0].payload.embeds[0].toJSON().description, 'Vídeo y GIF');
   assert.equal(sent[0].payload.content, gif);
-  assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.gif']);
-  assert.deepEqual(sent[0].files[1], gifBytes);
+  assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.png']);
+  assert.deepEqual(sent[0].files[1], pictureBytes);
   assert.deepEqual(sent[1].files, [gifBytes]);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });

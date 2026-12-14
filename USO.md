@@ -12,7 +12,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 ## Publicar más tarde
 
-Usa una hora de 24 horas como `20:30`. El envío se hace en este canal a la próxima aparición de esa hora en Madrid. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
+Usa una hora de 24 horas como `20:30`. El bot publica en este canal a la hora indicada. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
 
 En `/programar`, añade al menos texto, un adjunto o un enlace en `gif`. La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. Copia el enlace del GIF y pégalo en `gif`. Puedes programarlo junto con texto o adjuntos.
 

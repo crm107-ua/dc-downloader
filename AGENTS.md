@@ -126,6 +126,7 @@ InteractionCreate (/video)
 
 - Los comandos usan modo **`auto`**. El compresor conserva `rapida` y `alta` para uso interno.
 - Las publicaciones programadas guardan el mensaje y el archivo preparado en `SCHEDULE_DIR`. El worker usa `Europe/Madrid` para interpretar la hora y envía lo pendiente al conectar.
+- `/programar` descarga adjuntos normales y temporales de Discord con la URL firmada que recibe. `[upload]` registra el tipo de fallo sin guardar la URL firmada en los logs.
 - `/programar` guarda el enlace HTTPS de `gif` en el contenido del mensaje. `gifCatalog.js` conserva el soporte de trabajos anteriores con un identificador de GIF guardado.
 - **Descripción:** `descripcion` → `provider.resolveCaption` o meta yt-dlp; sin `*cursiva*`.
 - **Spoiler:** `attachment.setSpoiler(true)` → `SPOILER_…`; R2: `||url||`.

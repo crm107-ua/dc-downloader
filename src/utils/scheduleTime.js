@@ -31,14 +31,14 @@ function nextMadridTime(value, now = Date.now()) {
     const next = matches.find((epoch) => epoch > now);
     if (next != null) return next;
     if (!matches.length && target > currentWallClock) {
-      throw new Error('Esa hora no existe por el cambio de hora en España. Elige otra hora.');
+      throw new Error('Esa hora no existe por el cambio de hora. Elige otra hora.');
     }
   }
   throw new Error('No se pudo calcular la próxima hora de envío.');
 }
 
 function scheduleConfirmation(dueAt) {
-  return `Guardado para el **${display.format(dueAt)}** (hora de Madrid) en este canal.`;
+  return `Guardado para el **${display.format(dueAt)}** en este canal.`;
 }
 
 module.exports = { nextMadridTime, scheduleConfirmation };

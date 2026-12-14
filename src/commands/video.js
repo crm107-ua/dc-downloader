@@ -46,7 +46,7 @@ const data = new SlashCommandBuilder()
   )
   .addStringOption((option) =>
     option.setName('programar')
-      .setDescription('Hora de envío en España peninsular (HH:mm), por ejemplo 20:30')
+      .setDescription('Hora de envío (HH:mm), por ejemplo 20:30')
       .setMaxLength(5)
   );
 
