@@ -50,8 +50,8 @@ async function execute(interaction) {
         name: 'Programar una publicación',
         value: [
           'Usa **programar** en `/video` o escribe `/programar hora:20:30 texto:Tu mensaje`.',
-          'En `/programar`, combina **texto**, **video**, **imagen** y **gif**. Basta con uno.',
-          'Para usar el selector GIF de Discord, haz Mayús + clic o mantén pulsado en móvil y pega el enlace en **gif**.',
+          'Para elegir un GIF, usa `/programar hora:20:30` y abre **Buscar GIF** o elige una vista previa.',
+          'Usa **buscar_gif** para abrir el selector junto con **texto**, **video** o **imagen**.',
           'La publicación se envía en este canal a la hora indicada en Madrid.',
           'Si el bot está apagado a esa hora, publica lo pendiente cuando se vuelve a conectar.',
         ].join('\n'),

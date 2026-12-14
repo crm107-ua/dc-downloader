@@ -6,7 +6,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 ```
 /video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]
-/programar hora:HH:mm [texto:<mensaje>] [video:<vídeo>] [imagen:<imagen o GIF>] [gif:<enlace>]
+/programar hora:HH:mm [texto:<mensaje>] [video:<vídeo>] [imagen:<imagen o GIF>] [buscar_gif:<palabra>] [gif:<enlace>]
 /help
 ```
 
@@ -14,7 +14,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 Usa una hora de 24 horas como `20:30`. El envío se hace en este canal a la próxima aparición de esa hora en Madrid. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
 
-En `/programar`, añade al menos uno de los campos y combínalos como quieras. Para elegir un GIF desde Discord, abre su selector y haz **Mayús + clic** en el GIF (o mantenlo pulsado en móvil). Copia el enlace que te da Discord y pégalo en `gif`.
+Ejecuta `/programar hora:20:30` para abrir el selector privado. Usa **Buscar GIF** o **Siguiente** y elige una de las vistas previas en el desplegable. También puedes escribir `buscar_gif:aplausos` al ejecutar el comando y combinar el GIF con texto o adjuntos. Si ya tienes un enlace de un GIF, puedes usar `gif`.
 
 `imagen` admite GIF animado, JPG, PNG y WebP dentro del límite del adjunto. El vídeo de la galería admite hasta 200 MB antes de comprimirlo en modo automático para caber en 10 MB. El bot borra el original al comprimirlo y la copia preparada cuando Discord confirma el envío.
 
@@ -44,6 +44,7 @@ En `/programar`, añade al menos uno de los campos y combínalos como quieras. P
 ```
 /video url:https://www.youtube.com/watch?v=AiQAyz2n9LY programar:20:30
 /programar hora:21:15 texto:Empieza el directo en 15 minutos
+/programar hora:21:15 buscar_gif:aplausos texto:¡Enhorabuena!
 /video url:https://open.spotify.com/track/6PSFclnJArpyAdCKczoK07
 /video url:https://x.com/…/status/… descripcion:True
 /video url:https://www.reddit.com/r/…/comments/…/ spoiler:True

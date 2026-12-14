@@ -20,7 +20,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Los logs de vídeo incluyen tiempos de cola, proceso y envío.
 - `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales, y entrégalos desde el worker al conectar a Discord.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.
-- En `/programar gif`, conserva el enlace del selector de Discord en el contenido de la publicación.
+- En `/programar`, guarda el identificador del GIF elegido en el selector privado. Para la opción `gif`, conserva el enlace aportado en el contenido de la publicación.
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).
 - Docs al día si cambia UX o arquitectura (`README` hub, `docs/*`, `USO`, `AGENTS`).

@@ -3,6 +3,7 @@ const path = require('node:path');
 const { isGuildAllowed } = require('../config');
 const { isBotUnavailable } = require('../utils/botAvailability');
 const { authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
+const { CREDIT, gifImageUrl } = require('./gifCatalog');
 const { buildObjectKey, uploadFile } = require('./r2Storage');
 
 const ID = /^\d{17,20}$/;
@@ -63,8 +64,11 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
       throw new Error('Canal de publicación no disponible.');
     }
 
+    const card = authorCard(job.author, job.text);
+    const gifImage = gifImageUrl(job.gifEmoji);
+    if (gifImage) card.setImage(gifImage).setFooter({ text: CREDIT });
     const payload = {
-      embeds: [authorCard(job.author, job.text)],
+      embeds: [card],
       allowedMentions: { parse: [] },
       nonce: job.id,
       enforceNonce: true,

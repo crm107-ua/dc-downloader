@@ -3,6 +3,7 @@ const { getConfig } = require('../config');
 const { enqueue } = require('../services/jobQueue');
 const { prepareUploadedMedia, validateUploadSize } = require('../services/uploadedMedia');
 const { formatDownloadError } = require('../utils/downloadError');
+const { pickGif, QUERY_LIMIT } = require('../utils/gifPicker');
 const { createProgressReporter } = require('../utils/progress');
 const { requester } = require('../utils/publication');
 const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime');
@@ -26,7 +27,7 @@ function parseGifUrl(value) {
 
 const data = new SlashCommandBuilder()
   .setName('programar')
-  .setDescription('Programa una publicación con texto, vídeo, imagen o GIF en este canal')
+  .setDescription('Programa texto, vídeo o imagen. Indica solo la hora para abrir el selector de GIF')
   .addStringOption((option) => option.setName('hora')
     .setDescription('Hora de envío en España peninsular (HH:mm)').setMaxLength(5).setRequired(true))
   .addStringOption((option) => option.setName('texto')
@@ -35,8 +36,11 @@ const data = new SlashCommandBuilder()
     .setDescription('Vídeo de tu galería para comprimir'))
   .addAttachmentOption((option) => option.setName('imagen')
     .setDescription('Imagen o GIF animado de tu galería'))
+  .addStringOption((option) => option.setName('buscar_gif')
+    .setDescription('Palabra para buscar y elegir un GIF en Discord, por ejemplo gato o aplausos')
+    .setMaxLength(QUERY_LIMIT))
   .addStringOption((option) => option.setName('gif')
-    .setDescription('Enlace del selector de GIF de Discord (Mayús + clic o mantén pulsado)')
+    .setDescription('Enlace de un GIF que ya tienes')
     .setMaxLength(2000));
 
 async function execute(interaction, { scheduledPosts }) {
@@ -47,14 +51,13 @@ async function execute(interaction, { scheduledPosts }) {
   ].filter(({ file }) => file);
   const config = getConfig();
   const sizeLimit = interaction.attachmentSizeLimit;
+  const gifQuery = interaction.options.getString('buscar_gif')?.trim() || '';
   let dueAt;
   let gifUrl;
   try {
     dueAt = nextMadridTime(interaction.options.getString('hora', true));
     gifUrl = parseGifUrl(interaction.options.getString('gif'));
-    if (!text && !attachments.length && !gifUrl) {
-      throw new Error('Añade texto, vídeo, imagen o un GIF para programar.');
-    }
+    if (gifQuery && gifUrl) throw new Error('Elige entre buscar_gif y el enlace gif.');
     for (const { kind, file } of attachments) validateUploadSize(file, config, kind, sizeLimit);
   } catch (err) {
     await interaction.reply({ content: err.message, flags: MessageFlags.Ephemeral });
@@ -66,9 +69,14 @@ async function execute(interaction, { scheduledPosts }) {
     id: interaction.id, guildId: interaction.guildId, channelId: interaction.channelId,
     dueAt, author: requester(interaction), text, ...(gifUrl ? { gifUrl } : {}),
   };
-  const progress = attachments.length ? createProgressReporter(interaction, { qualityMode: 'auto' }) : null;
+  let progress;
   try {
-    if (progress) {
+    if (gifQuery || (!text && !attachments.length && !gifUrl)) {
+      post.gifEmoji = await pickGif(interaction, gifQuery);
+      if (!post.gifEmoji) return;
+    }
+    if (attachments.length) {
+      progress = createProgressReporter(interaction, { qualityMode: 'auto' });
       await enqueue(async () => {
         const prepared = [];
         try {
@@ -93,7 +101,7 @@ async function execute(interaction, { scheduledPosts }) {
   } catch (err) {
     await progress?.close();
     await interaction.editReply({
-      content: `No se pudo programar: ${formatDownloadError(err.message)}`, embeds: [],
+      content: `No se pudo programar: ${formatDownloadError(err.message)}`, embeds: [], components: [],
     }).catch(() => {});
     return;
   }

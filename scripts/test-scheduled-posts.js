@@ -104,7 +104,7 @@ function interaction(id, strings, attachments = {}) {
   const messages = [];
   return {
     id, guildId, channelId, replies, messages,
-    user: { username: author.name, displayAvatarURL: () => author.iconURL },
+    user: { id: '123456789012345683', username: author.name, displayAvatarURL: () => author.iconURL },
     options: {
       getString: (name) => strings[name] ?? null,
       getBoolean: (name) => name === 'descripcion' || name === 'spoiler',
@@ -132,7 +132,7 @@ test('slash commands publish immediately or keep the prepared card and media for
   const { video, programar } = require('../src/commands');
   assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
   assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
-    ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['gif', false],
+    ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['buscar_gif', false], ['gif', false],
   ]);
   const url = 'https://www.youtube.com/watch?v=4OxS96K5F8E';
   const instant = interaction(videoId, { url, calidad: 'alta' });
@@ -188,7 +188,102 @@ test('/programar publishes a GIF picker link as native Discord message content a
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
 
-test('/programar rejects an empty publication or an oversized video before fetching it', async (t) => {
+test('/programar searches and selects a GIF privately, then publishes it with the author card after restart', async (t) => {
+  const { programar } = require('../src/commands');
+  const { gifImageUrl } = require('../src/services/gifCatalog');
+  const config = await workspace(t);
+  const sent = [];
+  const client = fakeClient(async (payload) => { sent.push(payload); });
+  const scheduler = createScheduledPosts(client, config);
+  const restarted = createScheduledPosts(client, config, { now: () => Date.now() + 2 * 86400000 });
+  t.after(() => Promise.all([scheduler.stop(), restarted.stop()]));
+
+  const picker = interaction(textId, { hora: '20:30' });
+  const steps = ['next', 'search', 'select'];
+  picker.editReply = async (payload) => {
+    picker.replies.push(payload);
+    return {
+      async awaitMessageComponent({ filter }) {
+        const step = steps.shift();
+        const components = payload.components.flatMap((row) => row.toJSON().components);
+        const menu = components.find((component) => component.type === 3);
+        const component = components.find((item) => item.custom_id.endsWith(`:${step}`));
+        const key = component.custom_id;
+        const user = picker.user;
+        assert.equal(filter({ user: { id: 'other' }, customId: key }), false);
+        assert.equal(filter({ user, customId: 'stale:select' }), false);
+        assert.equal(filter({ user, customId: key }), true);
+        if (step === 'next') assert.match(payload.content, /Página 1 de/);
+        if (step === 'search') assert.match(payload.content, /Página 2 de/);
+        if (step === 'select') {
+          assert.match(menu.options[0].label, /Tarta de cumpleaños/);
+          assert.equal(payload.embeds[0].toJSON().thumbnail.url, gifImageUrl('1f382'));
+        }
+        let modalId;
+        return {
+          customId: key, values: [menu.options[0].value],
+          async deferUpdate() {},
+          async showModal(modal) {
+            const body = modal.toJSON();
+            assert.equal(body.title, 'Buscar GIF');
+            modalId = body.custom_id;
+          },
+          async awaitModalSubmit({ filter: filterModal }) {
+            assert.equal(filterModal({ user, customId: modalId }), true);
+            return { fields: { getTextInputValue: () => 'CUMPLEAÑOS' }, async deferUpdate() {} };
+          },
+        };
+      },
+    };
+  };
+  await programar.execute(picker, { scheduledPosts: scheduler });
+  assert.deepEqual(steps, []);
+  assert.match(picker.replies.at(-1).content, /Guardado para/);
+  assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, textId)), ['post.json']);
+
+  const combined = interaction(imageId, { hora: '20:30', texto: 'Buen trabajo', buscar_gif: 'aplausos' });
+  combined.editReply = async (payload) => ({
+    async awaitMessageComponent() {
+      const [menu] = payload.components[0].toJSON().components;
+      assert.equal(menu.options[0].value, '1f44f');
+      return { customId: menu.custom_id, values: ['1f44f'], async deferUpdate() {} };
+    },
+  });
+  await programar.execute(combined, { scheduledPosts: scheduler });
+
+  await restarted.start();
+  const birthday = sent.find(({ nonce }) => nonce === textId);
+  const applause = sent.find(({ nonce }) => nonce === imageId);
+  assert.equal(birthday.embeds[0].toJSON().author.name, author.name);
+  assert.equal(birthday.embeds[0].toJSON().image.url, gifImageUrl('1f382'));
+  assert.equal(applause.embeds[0].toJSON().description, 'Buen trabajo');
+  assert.equal(applause.embeds[0].toJSON().image.url, gifImageUrl('1f44f'));
+  assert.deepEqual(await fs.readdir(config.scheduleDir), []);
+});
+
+test('/programar does not book a post if the GIF picker expires or is cancelled', async () => {
+  const { programar } = require('../src/commands');
+  const scheduledPosts = { schedule: () => assert.fail('No GIF was chosen') };
+  for (const cancelled of [false, true]) {
+    const dropdown = interaction(textId, { hora: '20:30', buscar_gif: 'sin-resultados' });
+    dropdown.editReply = async (payload) => {
+      dropdown.replies.push(payload);
+      return {
+        async awaitMessageComponent() {
+          assert.match(payload.content, /No hay GIF/);
+          if (!cancelled) throw Object.assign(new Error('time'), { code: 'InteractionCollectorError' });
+          const button = payload.components[0].toJSON().components.find(({ label }) => label === 'Cancelar');
+          return { customId: button.custom_id, async deferUpdate() {} };
+        },
+      };
+    };
+    await programar.execute(dropdown, { scheduledPosts });
+    assert.match(dropdown.replies.at(-1).content, cancelled ? /cancelada/ : /caducado/);
+    assert.deepEqual(dropdown.replies.at(-1).components, []);
+  }
+});
+
+test('/programar rejects an oversized video before fetching it', async (t) => {
   const { getConfig } = require('../src/config');
   const { validateUploadSize } = require('../src/services/uploadedMedia');
   const { programar } = require('../src/commands');
@@ -208,9 +303,6 @@ test('/programar rejects an empty publication or an oversized video before fetch
   const never = () => assert.fail('Invalid input must not be fetched or scheduled');
   t.mock.method(globalThis, 'fetch', never);
   const context = { scheduledPosts: { schedule: never } };
-  const empty = interaction(textId, { hora: '20:30', texto: '  ' });
-  await programar.execute(empty, context);
-  assert.match(empty.replies.at(-1).content, /Añade texto/);
   const large = interaction(videoId, { hora: '20:30' }, {
     video: { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: limit + 1 },
   });
@@ -248,7 +340,15 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   const video = { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: videoBytes.length };
   const imagen = { url: 'https://cdn.discordapp.com/attachments/1/3/gif', size: gifBytes.length };
   t.mock.method(globalThis, 'fetch', async (url) => new Response(url.href === video.url ? videoBytes : gifBytes));
-  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF' }, { video, imagen });
+  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', buscar_gif: 'aplausos' }, { video, imagen });
+  const recordReply = combined.editReply;
+  combined.editReply = async (payload) => {
+    await recordReply(payload);
+    return { async awaitMessageComponent() {
+      const [menu] = payload.components[0].toJSON().components;
+      return { customId: menu.custom_id, values: [menu.options[0].value], async deferUpdate() {} };
+    } };
+  };
   combined.attachmentSizeLimit = 160 * 1024;
   assert.ok(video.size > combined.attachmentSizeLimit);
   await programar.execute(combined, ctx);
@@ -270,6 +370,7 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   await scheduler.start();
   assert.equal(sent.length, 2);
   assert.equal(sent[0].payload.embeds[0].toJSON().description, 'Vídeo y GIF');
+  assert.match(sent[0].payload.embeds[0].toJSON().image.url, /1f44f\/512\.gif$/);
   assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.gif']);
   assert.deepEqual(sent[0].files[1], gifBytes);
   assert.deepEqual(sent[1].files, [gifBytes]);
