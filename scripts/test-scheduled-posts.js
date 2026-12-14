@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { Client, Events, InteractionType, MessageFlags } = require('discord.js');
+const { MessageFlags } = require('discord.js');
 const { createScheduledPosts } = require('../src/services/scheduledPosts');
 const { nextMadridTime } = require('../src/utils/scheduleTime');
 const { run } = require('../src/services/compressor');
@@ -119,25 +119,6 @@ function interaction(id, strings, attachments = {}) {
   };
 }
 
-function simulatePicker(command, onRender) {
-  command.client = new Client({ intents: [] });
-  const recordReply = command.editReply;
-  let nextId = 0;
-  const emit = (input) => command.client.emit(Events.InteractionCreate, {
-    id: String(++nextId), type: InteractionType.MessageComponent,
-    user: command.user, channelId: command.channelId, async deferUpdate() {}, ...input,
-  });
-  command.editReply = async (payload) => {
-    await recordReply(payload);
-    if (payload.components?.length) onRender(payload, emit);
-  };
-}
-
-function pickerComponent(payload, action) {
-  return payload.components.flatMap((row) => row.toJSON().components)
-    .find((item) => item.custom_id.endsWith(`:${action}`));
-}
-
 test('slash commands publish immediately or keep the prepared card and media for later', async (t) => {
   const dl = require('../src/services/downloader');
   const calls = [];
@@ -178,7 +159,7 @@ test('slash commands publish immediately or keep the prepared card and media for
   assert.equal(cleanupCount, 2);
 });
 
-test('/programar publishes a GIF picker link as native Discord message content after recovery', async (t) => {
+test('/programar publishes GIF service links as Discord message content after recovery', async (t) => {
   const { programar } = require('../src/commands');
   const config = await workspace(t);
   const gif = 'https://klipy.com/gifs/gif.gif';
@@ -196,10 +177,6 @@ test('/programar publishes a GIF picker link as native Discord message content a
   assert.match(first.replies.at(-1).content, /Guardado para/);
   assert.match(second.replies.at(-1).content, /Guardado para/);
 
-  const invalid = interaction(imageId, { hora: '20:30', gif: 'https://example.com/gif.gif' });
-  await programar.execute(invalid, { scheduledPosts: scheduler });
-  assert.match(invalid.replies.at(-1).content, /selector de Discord/);
-
   assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, videoId)), ['post.json']);
   await restarted.start();
   assert.deepEqual(sent.map((payload) => payload.content), [gif, giphy]);
@@ -208,9 +185,7 @@ test('/programar publishes a GIF picker link as native Discord message content a
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
 
-test('/programar searches and selects a GIF privately, then publishes it with the author card after restart', async (t) => {
-  const { programar } = require('../src/commands');
-  const { gifImageUrl } = require('../src/services/gifCatalog');
+test('a saved GIF selection still publishes with the author card after restart', async (t) => {
   const config = await workspace(t);
   const sent = [];
   const client = fakeClient(async (payload) => { sent.push(payload); });
@@ -218,77 +193,31 @@ test('/programar searches and selects a GIF privately, then publishes it with th
   const restarted = createScheduledPosts(client, config, { now: () => Date.now() + 2 * 86400000 });
   t.after(() => Promise.all([scheduler.stop(), restarted.stop()]));
 
-  const picker = interaction(textId, { hora: '20:30' });
-  const steps = ['next', 'search', 'select'];
-  simulatePicker(picker, (payload, emit) => {
-    const step = steps.shift();
-    const menu = pickerComponent(payload, 'select');
-    const customId = pickerComponent(payload, step).custom_id;
-    if (step === 'next') assert.match(payload.content, /Página 1 de/);
-    if (step === 'search') assert.match(payload.content, /Página 2 de/);
-    if (step === 'select') {
-      assert.match(menu.options[0].label, /Tarta de cumpleaños/);
-      assert.equal(payload.embeds[0].toJSON().thumbnail.url, gifImageUrl('1f382'));
-    }
-    emit({ customId, user: { id: 'other' } });
-    emit({ customId: 'stale:select' });
-    emit({
-      customId, values: [menu.options[0].value],
-      async showModal(modal) {
-        const body = modal.toJSON();
-        assert.equal(body.title, 'Buscar GIF');
-        emit({
-          type: InteractionType.ModalSubmit, customId: body.custom_id,
-          fields: { getTextInputValue: () => 'CUMPLEAÑOS' },
-        });
-      },
-    });
+  await scheduler.schedule({
+    id: textId, guildId, channelId, dueAt: Date.now(), author, text: '¡Felicidades!', gifEmoji: '1f382',
   });
-  await programar.execute(picker, { scheduledPosts: scheduler });
-  assert.deepEqual(steps, []);
-  assert.equal(picker.replies[0].flags, MessageFlags.Ephemeral);
-  assert.match(picker.replies.at(-1).content, /Guardado para/);
-  assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, textId)), ['post.json']);
-
-  const combined = interaction(imageId, { hora: '20:30', texto: 'Buen trabajo', gif: 'aplausos' });
-  simulatePicker(combined, (payload, emit) => {
-    const menu = pickerComponent(payload, 'select');
-    assert.equal(menu.options[0].value, '1f44f');
-    emit({ customId: menu.custom_id, values: ['1f44f'] });
-  });
-  await programar.execute(combined, { scheduledPosts: scheduler });
-
   await restarted.start();
-  const birthday = sent.find(({ nonce }) => nonce === textId);
-  const applause = sent.find(({ nonce }) => nonce === imageId);
-  assert.equal(birthday.embeds[0].toJSON().author.name, author.name);
-  assert.equal(birthday.embeds[0].toJSON().image.url, gifImageUrl('1f382'));
-  assert.equal(applause.embeds[0].toJSON().description, 'Buen trabajo');
-  assert.equal(applause.embeds[0].toJSON().image.url, gifImageUrl('1f44f'));
+  assert.equal(sent.length, 1);
+  const card = sent[0].embeds[0].toJSON();
+  assert.equal(card.author.name, author.name);
+  assert.equal(card.description, '¡Felicidades!');
+  assert.match(card.image.url, /1f382\/512\.gif$/);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
 
-test('/programar does not book a post if the GIF picker expires or is cancelled', async () => {
+test('/programar requires content and rejects text or unsupported links in gif', async () => {
   const { programar } = require('../src/commands');
-  const scheduledPosts = { schedule: () => assert.fail('No GIF was chosen') };
-  for (const cancelled of [false, true]) {
-    const dropdown = interaction(textId, { hora: '20:30', gif: 'sin-resultados' });
-    simulatePicker(dropdown, (payload, emit) => {
-      assert.match(payload.content, /No hay GIF/);
-      if (!cancelled) {
-        dropdown.client.emit(Events.ChannelDelete, { id: dropdown.channelId });
-        return;
-      }
-      emit({
-        customId: pickerComponent(payload, 'search').custom_id,
-        async showModal() {
-          emit({ customId: pickerComponent(payload, 'cancel').custom_id });
-        },
-      });
-    });
-    await programar.execute(dropdown, { scheduledPosts });
-    assert.match(dropdown.replies.at(-1).content, cancelled ? /cancelada/ : /caducado/);
-    assert.deepEqual(dropdown.replies.at(-1).components, []);
+  const scheduledPosts = { schedule: () => assert.fail('Invalid input must not be scheduled') };
+  const blank = interaction(textId, { hora: '20:30' });
+  await programar.execute(blank, { scheduledPosts });
+  assert.match(blank.replies[0].content, /Añade texto/);
+  assert.equal(blank.replies[0].flags, MessageFlags.Ephemeral);
+
+  for (const gif of ['aplausos', 'http://example.com/reaction.gif', 'https://tenor.com.example/reaction']) {
+    const invalid = interaction(imageId, { hora: '20:30', gif });
+    await programar.execute(invalid, { scheduledPosts });
+    assert.match(invalid.replies[0].content, /pega un enlace HTTPS/);
+    assert.equal(invalid.replies[0].flags, MessageFlags.Ephemeral);
   }
 });
 
@@ -349,11 +278,8 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   const video = { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: videoBytes.length };
   const imagen = { url: 'https://cdn.discordapp.com/attachments/1/3/gif', size: gifBytes.length };
   t.mock.method(globalThis, 'fetch', async (url) => new Response(url.href === video.url ? videoBytes : gifBytes));
-  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', gif: 'aplausos' }, { video, imagen });
-  simulatePicker(combined, (payload, emit) => {
-    const menu = pickerComponent(payload, 'select');
-    emit({ customId: menu.custom_id, values: [menu.options[0].value] });
-  });
+  const gif = 'https://example.com/aplausos.GIF?size=512';
+  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', gif }, { video, imagen });
   combined.attachmentSizeLimit = 160 * 1024;
   assert.ok(video.size > combined.attachmentSizeLimit);
   await programar.execute(combined, ctx);
@@ -375,7 +301,7 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   await scheduler.start();
   assert.equal(sent.length, 2);
   assert.equal(sent[0].payload.embeds[0].toJSON().description, 'Vídeo y GIF');
-  assert.match(sent[0].payload.embeds[0].toJSON().image.url, /1f44f\/512\.gif$/);
+  assert.equal(sent[0].payload.content, gif);
   assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.gif']);
   assert.deepEqual(sent[0].files[1], gifBytes);
   assert.deepEqual(sent[1].files, [gifBytes]);

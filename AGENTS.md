@@ -28,7 +28,7 @@ Entrada Claude: [`CLAUDE.md`](CLAUDE.md). Hub humano: [`README.md`](README.md). 
 
 Bot Discord (Node.js, CommonJS, discord.js v14) que:
 
-1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen] [gif]`. Abre el selector privado de GIF si se indica solo la hora o si `gif` recibe una palabra.
+1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen] [gif]`. `/programar` requiere al menos un contenido y `gif` solo admite un enlace HTTPS.
 2. Resuelve el proveedor por hostname (Spotify puede `resolveSource` → YouTube).
 3. Encola el job (un solo encode/descarga a la vez).
 4. Comprueba duración **antes** de descargar.
@@ -126,7 +126,7 @@ InteractionCreate (/video)
 
 - Los comandos usan modo **`auto`**. El compresor conserva `rapida` y `alta` para uso interno.
 - Las publicaciones programadas guardan el mensaje y el archivo preparado en `SCHEDULE_DIR`. El worker usa `Europe/Madrid` para interpretar la hora y envía lo pendiente al conectar.
-- El selector privado de `/programar` guarda el identificador del GIF de `gifCatalog.js` y lo muestra en la tarjeta de autor. El campo `gif` conserva los enlaces aportados para que Discord genere su vista previa.
+- `/programar` guarda el enlace HTTPS de `gif` en el contenido del mensaje. `gifCatalog.js` conserva el soporte de trabajos anteriores con un identificador de GIF guardado.
 - **Descripción:** `descripcion` → `provider.resolveCaption` o meta yt-dlp; sin `*cursiva*`.
 - **Spoiler:** `attachment.setSpoiler(true)` → `SPOILER_…`; R2: `||url||`.
 

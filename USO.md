@@ -6,7 +6,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 ```
 /video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]
-/programar hora:HH:mm [texto:<mensaje>] [video:<vídeo>] [imagen:<imagen o GIF>] [gif:<palabra o enlace>]
+/programar hora:HH:mm [texto:<mensaje>] [video:<vídeo>] [imagen:<imagen o GIF>] [gif:<enlace HTTPS>]
 /help
 ```
 
@@ -14,7 +14,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 Usa una hora de 24 horas como `20:30`. El envío se hace en este canal a la próxima aparición de esa hora en Madrid. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
 
-Ejecuta `/programar hora:20:30` para abrir el selector privado. Usa **Buscar GIF** o **Siguiente** y elige un GIF en el desplegable. Para empezar con una búsqueda y combinar el GIF con texto o adjuntos, usa `gif:aplausos`. Si ya elegiste un GIF desde el botón GIF de Discord, copia su enlace y pégalo en `gif`.
+En `/programar`, añade al menos texto, un adjunto o un enlace en `gif`. La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. Copia el enlace del GIF y pégalo en `gif`. Puedes programarlo junto con texto o adjuntos.
 
 `imagen` admite GIF animado, JPG, PNG y WebP dentro del límite del adjunto. El vídeo de la galería admite hasta 200 MB antes de comprimirlo en modo automático para caber en 10 MB. El bot borra el original al comprimirlo y la copia preparada cuando Discord confirma el envío.
 
@@ -44,7 +44,7 @@ Ejecuta `/programar hora:20:30` para abrir el selector privado. Usa **Buscar GIF
 ```
 /video url:https://www.youtube.com/watch?v=AiQAyz2n9LY programar:20:30
 /programar hora:21:15 texto:Empieza el directo en 15 minutos
-/programar hora:21:15 gif:aplausos texto:¡Enhorabuena!
+/programar hora:21:15 gif:https://media.giphy.com/media/ICOgUNjpvO0PC/giphy.gif texto:¡Enhorabuena!
 /video url:https://open.spotify.com/track/6PSFclnJArpyAdCKczoK07
 /video url:https://x.com/…/status/… descripcion:True
 /video url:https://www.reddit.com/r/…/comments/…/ spoiler:True

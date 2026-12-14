@@ -40,7 +40,7 @@ dc-downloader/
     │   └── x | reddit | youtube | tiktok | instagram | facebook | spotify
     ├── services/
     │   ├── scheduledPosts.js  # Publicaciones persistentes y recuperación
-    │   ├── gifCatalog.js      # GIF de reacciones e índice de búsqueda
+    │   ├── gifCatalog.js      # GIF de trabajos guardados con el formato anterior
     │   ├── uploadedMedia.js   # Preparación de adjuntos de Discord
     │   ├── downloader.js
     │   ├── compressor.js
@@ -48,7 +48,6 @@ dc-downloader/
     │   ├── jobQueue.js
     │   └── tempCleanup.js
     └── utils/
-        ├── gifPicker.js       # Selector privado, búsqueda y vistas previas
         ├── scheduleTime.js
         ├── publication.js
         ├── progress.js

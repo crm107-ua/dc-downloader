@@ -104,7 +104,7 @@ El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, 
 - `scheduleTime.js` convierte la próxima hora `HH:mm` en Madrid a una fecha UTC. El horario que pasa durante el apagado mantiene su fecha original.
 - `/video` prepara el resultado en `jobQueue`. `/programar` valida `MAX_UPLOAD_VIDEO_MB` antes de descargar un vídeo de la galería y usa la misma cola y `compressToLimit`. Borra el original después del encode. El texto y los archivos preparados se registran juntos antes de confirmar la publicación.
 - `scheduledPosts.js` publica un único mensaje con la tarjeta de autor, los adjuntos o el enlace. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
-- El campo `gif` abre el selector privado de `/programar` cuando recibe una palabra. El selector ofrece el catálogo de `gifCatalog.js`, guarda el identificador elegido y muestra el GIF en la tarjeta de autor al publicar. Si `gif` recibe una URL HTTPS admitida, la guarda y la coloca en el contenido del mensaje.
+- `/programar` guarda `gif` como una URL HTTPS y la coloca en el contenido del mensaje. `gifCatalog.js` permite terminar de publicar trabajos pendientes que guardaron un identificador de GIF antes del cambio a enlaces.
 - El worker revisa pendientes en `ClientReady`, valida el servidor y el canal de destino, y reintenta errores con espera progresiva. Tras confirmar Discord el envío, borra la copia local. Usa un nonce estable para deduplicar reintentos recientes.
 
 Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAttempts`.

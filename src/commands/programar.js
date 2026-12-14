@@ -3,7 +3,6 @@ const { getConfig } = require('../config');
 const { enqueue } = require('../services/jobQueue');
 const { prepareUploadedMedia, validateUploadSize } = require('../services/uploadedMedia');
 const { formatDownloadError } = require('../utils/downloadError');
-const { pickGif, QUERY_LIMIT } = require('../utils/gifPicker');
 const { createProgressReporter } = require('../utils/progress');
 const { requester } = require('../utils/publication');
 const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime');
@@ -11,23 +10,24 @@ const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime'
 const GIF_HOSTS = ['klipy.com', 'giphy.com', 'tenor.com', 'gph.is'];
 
 function parseGifUrl(value) {
-  const link = value?.trim().replace(/^<(https:\/\/.+)>$/, '$1');
+  const link = value?.trim().replace(/^<(https:\/\/.+)>$/i, '$1');
   if (!link) return null;
 
-  const url = URL.canParse(link) ? new URL(link) : null;
+  const url = /^https:\/\//i.test(link) && URL.canParse(link) ? new URL(link) : null;
+  const isGifLink = url && (/\.gif$/i.test(url.pathname) ||
+    GIF_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)));
   if (
-    url?.protocol !== 'https:' || url.username || url.password || url.port ||
-    url.pathname === '/' || url.href.length > 2000 || /[\s<>|`]/.test(link) ||
-    !GIF_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
+    !isGifLink || url.username || url.password || url.port || url.pathname === '/' ||
+    url.href.length > 2000 || /[\\\s<>|`]/.test(link)
   ) {
-    throw new Error('Pega el enlace de un GIF copiado desde el selector de Discord (KLIPY, GIPHY o Tenor).');
+    throw new Error('En `gif`, pega un enlace HTTPS directo a un `.gif` o un enlace de KLIPY, GIPHY o Tenor.');
   }
   return url.href;
 }
 
 const data = new SlashCommandBuilder()
   .setName('programar')
-  .setDescription('Programa texto, vídeo o imagen. Indica solo la hora para abrir el selector de GIF')
+  .setDescription('Programa texto, vídeo, imagen o un GIF por enlace')
   .addStringOption((option) => option.setName('hora')
     .setDescription('Hora de envío en España peninsular (HH:mm)').setMaxLength(5).setRequired(true))
   .addStringOption((option) => option.setName('texto')
@@ -37,7 +37,7 @@ const data = new SlashCommandBuilder()
   .addAttachmentOption((option) => option.setName('imagen')
     .setDescription('Imagen o GIF animado de tu galería'))
   .addStringOption((option) => option.setName('gif')
-    .setDescription('Palabra para buscar un GIF (por ejemplo, aplausos) o enlace de un GIF')
+    .setDescription('Pega el enlace HTTPS de un GIF (archivo .gif, KLIPY, GIPHY o Tenor)')
     .setMaxLength(2000));
 
 async function execute(interaction, { scheduledPosts }) {
@@ -48,17 +48,13 @@ async function execute(interaction, { scheduledPosts }) {
   ].filter(({ file }) => file);
   const config = getConfig();
   const sizeLimit = interaction.attachmentSizeLimit;
-  const gif = interaction.options.getString('gif')?.trim() || '';
   let dueAt;
   let gifUrl;
-  let gifQuery = '';
   try {
     dueAt = nextMadridTime(interaction.options.getString('hora', true));
-    if (/^(?:<|[a-z][a-z\d+.-]*:\/|\/\/)/i.test(gif)) {
-      gifUrl = parseGifUrl(gif);
-    } else {
-      gifQuery = gif;
-      if (gifQuery.length > QUERY_LIMIT) throw new Error(`Busca un GIF con hasta ${QUERY_LIMIT} caracteres o pega su enlace.`);
+    gifUrl = parseGifUrl(interaction.options.getString('gif'));
+    if (!text && !attachments.length && !gifUrl) {
+      throw new Error('Añade texto, un adjunto o un enlace de GIF en `gif` para programar la publicación.');
     }
     for (const { kind, file } of attachments) validateUploadSize(file, config, kind, sizeLimit);
   } catch (err) {
@@ -73,19 +69,6 @@ async function execute(interaction, { scheduledPosts }) {
   };
   let progress;
   try {
-    if (gifQuery || (!text && !attachments.length && !gifUrl)) {
-      try {
-        post.gifEmoji = await pickGif(interaction, gifQuery);
-      } catch (err) {
-        console.warn(`[gif] picker failed interaction=${interaction.id} reason=${err.code || err.name}`);
-        await interaction.editReply({
-          content: 'No se pudo abrir el selector. Copia un enlace desde el botón GIF de Discord y pégalo en la opción `gif` de `/programar`.',
-          embeds: [], components: [],
-        });
-        return;
-      }
-      if (!post.gifEmoji) return;
-    }
     if (attachments.length) {
       progress = createProgressReporter(interaction, { qualityMode: 'auto' });
       await enqueue(async () => {
