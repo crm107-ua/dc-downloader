@@ -3,7 +3,7 @@
 | Comando | Descripción |
 |---------|-------------|
 | `/video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]` | Prepara un vídeo para enviarlo al momento o a la hora indicada |
-| `/programar hora:HH:mm [texto] [video] [imagen] [buscar_gif] [gif]` | Programa una publicación o abre el selector de GIF si solo introduces la hora |
+| `/programar hora:HH:mm [texto] [video] [imagen] [gif]` | Programa una publicación o abre el selector de GIF si solo introduces la hora |
 | `/help` | Ayuda ephemeral |
 
 Si Discord muestra opciones viejas: reinicia el bot o `npm run register`.
@@ -16,9 +16,9 @@ Introduce la hora en formato **HH:mm** (24 horas). El bot programa una sola publ
 
 `/programar` admite texto de hasta 4096 caracteres, un vídeo, una imagen de galería y un GIF. La publicación necesita al menos uno de esos elementos. Se envían juntos con la tarjeta de autor.
 
-Si solo indicas `hora`, se abre el selector de GIF en privado. También puedes iniciar la búsqueda desde `buscar_gif` y añadir texto, vídeo o imagen. El selector muestra vistas previas y permite buscar por palabra o pasar de página antes de escoger en el menú. El catálogo de reacciones usa [Animated Noto Emoji de Google](https://googlefonts.github.io/noto-emoji-files/?view=docs), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Si solo indicas `hora`, se abre el selector de GIF en privado. También puedes escribir una palabra en `gif` y añadir texto, vídeo o imagen. El selector muestra vistas previas del catálogo de reacciones y permite buscar por palabra o pasar de página antes de escoger en el menú. El catálogo usa [Animated Noto Emoji de Google](https://googlefonts.github.io/noto-emoji-files/?view=docs), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Si ya tienes una URL de KLIPY, GIPHY o Tenor, puedes usar la opción `gif`. Discord genera la vista previa de ese enlace.
+La misma opción `gif` acepta enlaces HTTPS de KLIPY, GIPHY y Tenor. Discord genera la vista previa de ese enlace al publicar.
 
 El vídeo MP4, MOV, WebM, MKV o AVI puede pesar hasta `MAX_UPLOAD_VIDEO_MB` (200 MB por defecto) antes de comprimirlo. Discord aplica su propio límite al recibir el archivo. El bot comprime el vídeo con `auto` y limita cada adjunto a 10 MB o al límite configurado o del canal, si es menor. Las imágenes JPG, PNG, GIF y WebP se envían en su formato original dentro de ese límite.
 

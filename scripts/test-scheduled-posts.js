@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { Client, Events, InteractionType, MessageFlags } = require('discord.js');
 const { createScheduledPosts } = require('../src/services/scheduledPosts');
 const { nextMadridTime } = require('../src/utils/scheduleTime');
 const { run } = require('../src/services/compressor');
@@ -110,12 +111,31 @@ function interaction(id, strings, attachments = {}) {
       getBoolean: (name) => name === 'descripcion' || name === 'spoiler',
       getAttachment: (name) => attachments[name] ?? null,
     },
-    async deferReply() {},
+    async deferReply(payload) { replies.push(payload); },
     async editReply(payload) { replies.push(payload); },
     async reply(payload) { replies.push(payload); },
     async deleteReply() {},
     channel: { async send(payload) { messages.push(payload); } },
   };
+}
+
+function simulatePicker(command, onRender) {
+  command.client = new Client({ intents: [] });
+  const recordReply = command.editReply;
+  let nextId = 0;
+  const emit = (input) => command.client.emit(Events.InteractionCreate, {
+    id: String(++nextId), type: InteractionType.MessageComponent,
+    user: command.user, channelId: command.channelId, async deferUpdate() {}, ...input,
+  });
+  command.editReply = async (payload) => {
+    await recordReply(payload);
+    if (payload.components?.length) onRender(payload, emit);
+  };
+}
+
+function pickerComponent(payload, action) {
+  return payload.components.flatMap((row) => row.toJSON().components)
+    .find((item) => item.custom_id.endsWith(`:${action}`));
 }
 
 test('slash commands publish immediately or keep the prepared card and media for later', async (t) => {
@@ -132,7 +152,7 @@ test('slash commands publish immediately or keep the prepared card and media for
   const { video, programar } = require('../src/commands');
   assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
   assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
-    ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['buscar_gif', false], ['gif', false],
+    ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['gif', false],
   ]);
   const url = 'https://www.youtube.com/watch?v=4OxS96K5F8E';
   const instant = interaction(videoId, { url, calidad: 'alta' });
@@ -200,54 +220,41 @@ test('/programar searches and selects a GIF privately, then publishes it with th
 
   const picker = interaction(textId, { hora: '20:30' });
   const steps = ['next', 'search', 'select'];
-  picker.editReply = async (payload) => {
-    picker.replies.push(payload);
-    return {
-      async awaitMessageComponent({ filter }) {
-        const step = steps.shift();
-        const components = payload.components.flatMap((row) => row.toJSON().components);
-        const menu = components.find((component) => component.type === 3);
-        const component = components.find((item) => item.custom_id.endsWith(`:${step}`));
-        const key = component.custom_id;
-        const user = picker.user;
-        assert.equal(filter({ user: { id: 'other' }, customId: key }), false);
-        assert.equal(filter({ user, customId: 'stale:select' }), false);
-        assert.equal(filter({ user, customId: key }), true);
-        if (step === 'next') assert.match(payload.content, /Página 1 de/);
-        if (step === 'search') assert.match(payload.content, /Página 2 de/);
-        if (step === 'select') {
-          assert.match(menu.options[0].label, /Tarta de cumpleaños/);
-          assert.equal(payload.embeds[0].toJSON().thumbnail.url, gifImageUrl('1f382'));
-        }
-        let modalId;
-        return {
-          customId: key, values: [menu.options[0].value],
-          async deferUpdate() {},
-          async showModal(modal) {
-            const body = modal.toJSON();
-            assert.equal(body.title, 'Buscar GIF');
-            modalId = body.custom_id;
-          },
-          async awaitModalSubmit({ filter: filterModal }) {
-            assert.equal(filterModal({ user, customId: modalId }), true);
-            return { fields: { getTextInputValue: () => 'CUMPLEAÑOS' }, async deferUpdate() {} };
-          },
-        };
+  simulatePicker(picker, (payload, emit) => {
+    const step = steps.shift();
+    const menu = pickerComponent(payload, 'select');
+    const customId = pickerComponent(payload, step).custom_id;
+    if (step === 'next') assert.match(payload.content, /Página 1 de/);
+    if (step === 'search') assert.match(payload.content, /Página 2 de/);
+    if (step === 'select') {
+      assert.match(menu.options[0].label, /Tarta de cumpleaños/);
+      assert.equal(payload.embeds[0].toJSON().thumbnail.url, gifImageUrl('1f382'));
+    }
+    emit({ customId, user: { id: 'other' } });
+    emit({ customId: 'stale:select' });
+    emit({
+      customId, values: [menu.options[0].value],
+      async showModal(modal) {
+        const body = modal.toJSON();
+        assert.equal(body.title, 'Buscar GIF');
+        emit({
+          type: InteractionType.ModalSubmit, customId: body.custom_id,
+          fields: { getTextInputValue: () => 'CUMPLEAÑOS' },
+        });
       },
-    };
-  };
+    });
+  });
   await programar.execute(picker, { scheduledPosts: scheduler });
   assert.deepEqual(steps, []);
+  assert.equal(picker.replies[0].flags, MessageFlags.Ephemeral);
   assert.match(picker.replies.at(-1).content, /Guardado para/);
   assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, textId)), ['post.json']);
 
-  const combined = interaction(imageId, { hora: '20:30', texto: 'Buen trabajo', buscar_gif: 'aplausos' });
-  combined.editReply = async (payload) => ({
-    async awaitMessageComponent() {
-      const [menu] = payload.components[0].toJSON().components;
-      assert.equal(menu.options[0].value, '1f44f');
-      return { customId: menu.custom_id, values: ['1f44f'], async deferUpdate() {} };
-    },
+  const combined = interaction(imageId, { hora: '20:30', texto: 'Buen trabajo', gif: 'aplausos' });
+  simulatePicker(combined, (payload, emit) => {
+    const menu = pickerComponent(payload, 'select');
+    assert.equal(menu.options[0].value, '1f44f');
+    emit({ customId: menu.custom_id, values: ['1f44f'] });
   });
   await programar.execute(combined, { scheduledPosts: scheduler });
 
@@ -265,18 +272,20 @@ test('/programar does not book a post if the GIF picker expires or is cancelled'
   const { programar } = require('../src/commands');
   const scheduledPosts = { schedule: () => assert.fail('No GIF was chosen') };
   for (const cancelled of [false, true]) {
-    const dropdown = interaction(textId, { hora: '20:30', buscar_gif: 'sin-resultados' });
-    dropdown.editReply = async (payload) => {
-      dropdown.replies.push(payload);
-      return {
-        async awaitMessageComponent() {
-          assert.match(payload.content, /No hay GIF/);
-          if (!cancelled) throw Object.assign(new Error('time'), { code: 'InteractionCollectorError' });
-          const button = payload.components[0].toJSON().components.find(({ label }) => label === 'Cancelar');
-          return { customId: button.custom_id, async deferUpdate() {} };
+    const dropdown = interaction(textId, { hora: '20:30', gif: 'sin-resultados' });
+    simulatePicker(dropdown, (payload, emit) => {
+      assert.match(payload.content, /No hay GIF/);
+      if (!cancelled) {
+        dropdown.client.emit(Events.ChannelDelete, { id: dropdown.channelId });
+        return;
+      }
+      emit({
+        customId: pickerComponent(payload, 'search').custom_id,
+        async showModal() {
+          emit({ customId: pickerComponent(payload, 'cancel').custom_id });
         },
-      };
-    };
+      });
+    });
     await programar.execute(dropdown, { scheduledPosts });
     assert.match(dropdown.replies.at(-1).content, cancelled ? /cancelada/ : /caducado/);
     assert.deepEqual(dropdown.replies.at(-1).components, []);
@@ -340,15 +349,11 @@ test('/programar combines text, gallery video and animated GIF, and cleans both 
   const video = { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: videoBytes.length };
   const imagen = { url: 'https://cdn.discordapp.com/attachments/1/3/gif', size: gifBytes.length };
   t.mock.method(globalThis, 'fetch', async (url) => new Response(url.href === video.url ? videoBytes : gifBytes));
-  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', buscar_gif: 'aplausos' }, { video, imagen });
-  const recordReply = combined.editReply;
-  combined.editReply = async (payload) => {
-    await recordReply(payload);
-    return { async awaitMessageComponent() {
-      const [menu] = payload.components[0].toJSON().components;
-      return { customId: menu.custom_id, values: [menu.options[0].value], async deferUpdate() {} };
-    } };
-  };
+  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF', gif: 'aplausos' }, { video, imagen });
+  simulatePicker(combined, (payload, emit) => {
+    const menu = pickerComponent(payload, 'select');
+    emit({ customId: menu.custom_id, values: [menu.options[0].value] });
+  });
   combined.attachmentSizeLimit = 160 * 1024;
   assert.ok(video.size > combined.attachmentSizeLimit);
   await programar.execute(combined, ctx);

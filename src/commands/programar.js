@@ -36,11 +36,8 @@ const data = new SlashCommandBuilder()
     .setDescription('Vídeo de tu galería para comprimir'))
   .addAttachmentOption((option) => option.setName('imagen')
     .setDescription('Imagen o GIF animado de tu galería'))
-  .addStringOption((option) => option.setName('buscar_gif')
-    .setDescription('Palabra para buscar y elegir un GIF en Discord, por ejemplo gato o aplausos')
-    .setMaxLength(QUERY_LIMIT))
   .addStringOption((option) => option.setName('gif')
-    .setDescription('Enlace de un GIF que ya tienes')
+    .setDescription('Palabra para buscar un GIF (por ejemplo, aplausos) o enlace de un GIF')
     .setMaxLength(2000));
 
 async function execute(interaction, { scheduledPosts }) {
@@ -51,13 +48,18 @@ async function execute(interaction, { scheduledPosts }) {
   ].filter(({ file }) => file);
   const config = getConfig();
   const sizeLimit = interaction.attachmentSizeLimit;
-  const gifQuery = interaction.options.getString('buscar_gif')?.trim() || '';
+  const gif = interaction.options.getString('gif')?.trim() || '';
   let dueAt;
   let gifUrl;
+  let gifQuery = '';
   try {
     dueAt = nextMadridTime(interaction.options.getString('hora', true));
-    gifUrl = parseGifUrl(interaction.options.getString('gif'));
-    if (gifQuery && gifUrl) throw new Error('Elige entre buscar_gif y el enlace gif.');
+    if (/^(?:<|[a-z][a-z\d+.-]*:\/|\/\/)/i.test(gif)) {
+      gifUrl = parseGifUrl(gif);
+    } else {
+      gifQuery = gif;
+      if (gifQuery.length > QUERY_LIMIT) throw new Error(`Busca un GIF con hasta ${QUERY_LIMIT} caracteres o pega su enlace.`);
+    }
     for (const { kind, file } of attachments) validateUploadSize(file, config, kind, sizeLimit);
   } catch (err) {
     await interaction.reply({ content: err.message, flags: MessageFlags.Ephemeral });
@@ -72,7 +74,16 @@ async function execute(interaction, { scheduledPosts }) {
   let progress;
   try {
     if (gifQuery || (!text && !attachments.length && !gifUrl)) {
-      post.gifEmoji = await pickGif(interaction, gifQuery);
+      try {
+        post.gifEmoji = await pickGif(interaction, gifQuery);
+      } catch (err) {
+        console.warn(`[gif] picker failed interaction=${interaction.id} reason=${err.code || err.name}`);
+        await interaction.editReply({
+          content: 'No se pudo abrir el selector. Copia un enlace desde el botón GIF de Discord y pégalo en la opción `gif` de `/programar`.',
+          embeds: [], components: [],
+        });
+        return;
+      }
       if (!post.gifEmoji) return;
     }
     if (attachments.length) {

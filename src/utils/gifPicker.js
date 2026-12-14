@@ -1,5 +1,5 @@
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, LabelBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, InteractionCollector, InteractionType, LabelBuilder,
   ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { CREDIT, gifImageUrl, searchGifs } = require('../services/gifCatalog');
@@ -55,43 +55,43 @@ async function pickGif(interaction, initialQuery) {
     );
     components.push(buttons);
 
-    const message = await interaction.editReply({
-      content: entries.length
-        ? `Elige un GIF para programar. Página ${page + 1} de ${pages}.\n-# ${CREDIT}`
-        : 'No hay GIF para esa búsqueda. Prueba con «gato», «aplausos» o «cumpleaños».',
-      embeds: entries.map(({ id, title }) => new EmbedBuilder().setTitle(title).setThumbnail(gifImageUrl(id))),
-      components,
+    const modalId = action('modal');
+    const collector = new InteractionCollector(interaction.client, {
+      channel: interaction.channelId,
+      time: Math.max(1, expires - Date.now()),
+      filter: (input) => input.user.id === interaction.user.id && (
+        (input.type === InteractionType.MessageComponent && input.customId.startsWith(prefix)) ||
+        (input.type === InteractionType.ModalSubmit && input.customId === modalId)
+      ),
     });
-    const filter = (input) => input.user.id === interaction.user.id && input.customId.startsWith(prefix);
     let choice;
     try {
-      choice = await message.awaitMessageComponent({ filter, time: Math.max(1, expires - Date.now()) });
-    } catch (err) {
-      if (err.code !== 'InteractionCollectorError') throw err;
-      break;
+      let next = collector.next.catch(() => null);
+      await interaction.editReply({
+        content: entries.length
+          ? `Elige un GIF para programar. Página ${page + 1} de ${pages}.\n-# ${CREDIT}`
+          : 'No hay GIF para esa búsqueda. Prueba otra palabra o pega un enlace en la opción `gif` de `/programar`.',
+        embeds: entries.map(({ id, title }) => new EmbedBuilder().setTitle(title).setThumbnail(gifImageUrl(id))),
+        components,
+      });
+      choice = await next;
+      while (choice?.customId === action('search')) {
+        // Keep the menu active if the user dismisses the search modal.
+        next = collector.next.catch(() => null);
+        await choice.showModal(searchModal(modalId, query));
+        choice = await next;
+      }
+    } finally {
+      collector.stop();
     }
+    if (!choice) break;
 
-    if (choice.customId === action('search')) {
-      const modalId = action('modal');
-      await choice.showModal(searchModal(modalId, query));
-      const [modal] = await Promise.all([
-        choice.awaitModalSubmit({
-          filter: (input) => filter(input) && input.customId === modalId,
-          time: Math.max(1, expires - Date.now()),
-        }).catch((err) => {
-          if (err.code !== 'InteractionCollectorError') throw err;
-          return null;
-        }),
-        interaction.editReply({ ...CLOSED, content: 'Completa la búsqueda para volver al selector.' }),
-      ]);
-      if (!modal) break;
-      await modal.deferUpdate();
-      query = modal.fields.getTextInputValue('query').trim();
+    await choice.deferUpdate();
+    if (choice.customId === modalId) {
+      query = (choice.fields.getTextInputValue('query') ?? '').trim();
       page = 0;
       continue;
     }
-
-    await choice.deferUpdate();
     if (choice.customId === action('cancel')) {
       await interaction.editReply({ ...CLOSED, content: 'Programación cancelada.' });
       return null;

@@ -28,7 +28,7 @@ Entrada Claude: [`CLAUDE.md`](CLAUDE.md). Hub humano: [`README.md`](README.md). 
 
 Bot Discord (Node.js, CommonJS, discord.js v14) que:
 
-1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen] [buscar_gif] [gif]`. Si se indica solo la hora, abre el selector privado de GIF.
+1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen] [gif]`. Abre el selector privado de GIF si se indica solo la hora o si `gif` recibe una palabra.
 2. Resuelve el proveedor por hostname (Spotify puede `resolveSource` → YouTube).
 3. Encola el job (un solo encode/descarga a la vez).
 4. Comprueba duración **antes** de descargar.
