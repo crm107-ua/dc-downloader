@@ -132,7 +132,7 @@ test('slash commands publish immediately or keep the prepared card and media for
   const { video, programar } = require('../src/commands');
   assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
   assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
-    ['hora', true], ['texto', false], ['video', false], ['imagen', false],
+    ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['gif', false],
   ]);
   const url = 'https://www.youtube.com/watch?v=4OxS96K5F8E';
   const instant = interaction(videoId, { url, calidad: 'alta' });
@@ -156,6 +156,36 @@ test('slash commands publish immediately or keep the prepared card and media for
   assert.equal(saved[1][0].text, 'Aviso');
   assert.match(scheduled.replies.at(-1).content, /hora de Madrid/);
   assert.equal(cleanupCount, 2);
+});
+
+test('/programar publishes a GIF picker link as native Discord message content after recovery', async (t) => {
+  const { programar } = require('../src/commands');
+  const config = await workspace(t);
+  const gif = 'https://klipy.com/gifs/gif.gif';
+  const giphy = 'https://media1.giphy.com/media/cZ7rmKfFYOvYI/giphy.gif?source=discord';
+  const sent = [];
+  const client = fakeClient(async (payload) => { sent.push(payload); });
+  const scheduler = createScheduledPosts(client, config);
+  const restarted = createScheduledPosts(client, config, { now: () => Date.now() + 2 * 86400000 });
+  t.after(() => Promise.all([scheduler.stop(), restarted.stop()]));
+
+  const first = interaction(videoId, { hora: '20:30', gif });
+  const second = interaction(textId, { hora: '20:30', texto: 'Con texto', gif: ` <${giphy}> ` });
+  await programar.execute(first, { scheduledPosts: scheduler });
+  await programar.execute(second, { scheduledPosts: scheduler });
+  assert.match(first.replies.at(-1).content, /Guardado para/);
+  assert.match(second.replies.at(-1).content, /Guardado para/);
+
+  const invalid = interaction(imageId, { hora: '20:30', gif: 'https://example.com/gif.gif' });
+  await programar.execute(invalid, { scheduledPosts: scheduler });
+  assert.match(invalid.replies.at(-1).content, /selector de Discord/);
+
+  assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, videoId)), ['post.json']);
+  await restarted.start();
+  assert.deepEqual(sent.map((payload) => payload.content), [gif, giphy]);
+  assert.equal(sent[1].embeds[0].toJSON().description, 'Con texto');
+  assert.equal(sent[0].files, undefined);
+  assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
 
 test('/programar rejects an empty publication or an oversized video before fetching it', async (t) => {

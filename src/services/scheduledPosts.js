@@ -69,6 +69,7 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
       nonce: job.id,
       enforceNonce: true,
     };
+    if (job.gifUrl) payload.content = job.gifUrl;
     const attachments = job.attachments ?? (job.media ? [job.media] : []);
     for (const [index, media] of attachments.entries()) {
       if (!MEDIA.test(media.name)) throw new Error('Archivo programado inválido.');

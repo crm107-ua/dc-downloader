@@ -28,7 +28,7 @@ Entrada Claude: [`CLAUDE.md`](CLAUDE.md). Hub humano: [`README.md`](README.md). 
 
 Bot Discord (Node.js, CommonJS, discord.js v14) que:
 
-1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen]` con al menos uno de los tres campos.
+1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen] [gif]` con al menos un campo de contenido.
 2. Resuelve el proveedor por hostname (Spotify puede `resolveSource` → YouTube).
 3. Encola el job (un solo encode/descarga a la vez).
 4. Comprueba duración **antes** de descargar.
@@ -126,6 +126,7 @@ InteractionCreate (/video)
 
 - Los comandos usan modo **`auto`**. El compresor conserva `rapida` y `alta` para uso interno.
 - Las publicaciones programadas guardan el mensaje y el archivo preparado en `SCHEDULE_DIR`. El worker usa `Europe/Madrid` para interpretar la hora y envía lo pendiente al conectar.
+- Los GIF del selector de Discord entran por `gif` como enlaces y se publican en el contenido para conservar la vista previa nativa.
 - **Descripción:** `descripcion` → `provider.resolveCaption` o meta yt-dlp; sin `*cursiva*`.
 - **Spoiler:** `attachment.setSpoiler(true)` → `SPOILER_…`; R2: `||url||`.
 
