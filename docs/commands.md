@@ -16,7 +16,7 @@ Introduce la hora en formato **HH:mm** (24 horas). Si la hora de hoy ya pasó, e
 
 `/programar` admite texto de hasta 4096 caracteres, un vídeo, una imagen de galería y un GIF. La publicación necesita al menos uno de esos elementos. La tarjeta de autor contiene el texto y se envía primero. Los adjuntos y el enlace se publican en el mensaje siguiente.
 
-La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. El bot envía el enlace en el mensaje programado para que Discord pueda mostrar su vista previa.
+La opción `gif` admite enlaces HTTPS directos a archivos `.gif` y páginas de GIF de KLIPY, GIPHY o Tenor. Al programar una página, el bot busca la URL directa del GIF original. Cuando publica, envía ese enlace después de la tarjeta de autor para que Discord pueda mostrar el GIF.
 
 El vídeo MP4, MOV, WebM, MKV o AVI puede pesar hasta `MAX_UPLOAD_VIDEO_MB` (200 MB por defecto) antes de comprimirlo. Discord aplica su propio límite al recibir el archivo. El bot comprime el vídeo con `auto` y limita cada adjunto a 10 MB o al límite configurado o del canal, si es menor. Las imágenes JPG, PNG, GIF y WebP se envían en su formato original dentro de ese límite.
 

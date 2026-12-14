@@ -20,7 +20,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Los logs de vídeo incluyen tiempos de cola, proceso y envío.
 - `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales. Al entregarlos, envía primero la tarjeta de autor y guarda su estado antes de enviar los adjuntos o enlaces.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.
-- En `/programar`, la opción `gif` solo admite enlaces HTTPS a un `.gif` o de KLIPY, GIPHY o Tenor. Conserva el enlace en el contenido de la publicación.
+- En `/programar`, resuelve las páginas de GIF con `providers/gifLinks.js` y conserva el enlace directo al publicar después de la tarjeta de autor.
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).
 - Docs al día si cambia UX o arquitectura (`README` hub, `docs/*`, `USO`, `AGENTS`).

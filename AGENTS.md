@@ -128,7 +128,7 @@ InteractionCreate (/video)
 - Las publicaciones programadas guardan el mensaje y el archivo preparado en `SCHEDULE_DIR`. El worker usa `Europe/Madrid` para interpretar la hora y envía lo pendiente al conectar.
 - Al entregar una publicación programada, el worker envía primero la tarjeta de autor con el texto. Si hay adjuntos o enlace, guarda el estado de la tarjeta y envía el contenido en el mensaje siguiente.
 - `/programar` descarga adjuntos normales y temporales de Discord con la URL firmada que recibe. `[upload]` registra el tipo de fallo sin guardar la URL firmada en los logs.
-- `/programar` guarda el enlace HTTPS de `gif` en el contenido del mensaje. `gifCatalog.js` conserva el soporte de trabajos anteriores con un identificador de GIF guardado.
+- `/programar` resuelve páginas de GIF con `providers/gifLinks.js` y publica el enlace directo después de la tarjeta de autor. `gifCatalog.js` permite publicar trabajos anteriores con un identificador de GIF guardado.
 - **Descripción:** `descripcion` → `provider.resolveCaption` o meta yt-dlp; sin `*cursiva*`.
 - **Spoiler:** `attachment.setSpoiler(true)` → `SPOILER_…`; R2: `||url||`.
 
@@ -221,6 +221,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `MAX_UPLOAD_VIDEO_MB` | Tamaño original permitido para vídeo de galería (defecto 200) |
 | `TEMP_DIR` / `TEMP_MAX_AGE_HOURS` | Workspace + GC |
 | `SCHEDULE_DIR` | Datos programados persistentes fuera de TEMP_DIR |
+| `KLIPY_API_KEY` | Clave opcional autorizada para buscar GIF por slug desde el servidor |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | Apagado lógico |

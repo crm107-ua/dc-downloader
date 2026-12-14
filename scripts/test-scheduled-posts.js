@@ -166,31 +166,91 @@ test('slash commands publish immediately or keep the prepared card and media for
   assert.equal(cleanupCount, 2);
 });
 
-test('/programar publishes GIF service links as Discord message content after recovery', async (t) => {
+test('/programar sends the author card before the original GIF URL, including saved share links', async (t) => {
   const { programar } = require('../src/commands');
   const config = await workspace(t);
-  const gif = 'https://klipy.com/gifs/gif.gif';
+  const slug = 'heart-shape-heart-sign';
+  const share = 'https://klipy.com/gifs/heart-shape-heart-sign';
+  const original = 'https://static.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/35/b1/IrV7P7To.gif';
   const giphy = 'https://media1.giphy.com/media/cZ7rmKfFYOvYI/giphy.gif?source=discord';
   const sent = [];
   const client = fakeClient(async (payload) => { sent.push(payload); });
   const scheduler = createScheduledPosts(client, config);
   const restarted = createScheduledPosts(client, config, { now: () => Date.now() + 2 * 86400000 });
   t.after(() => Promise.all([scheduler.stop(), restarted.stop()]));
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.hostname === 'api.klipy.com') {
+      assert.equal(url.searchParams.get('slugs'), slug);
+      return Response.json({ data: { data: [{ slug, file: { hd: { gif: { url: original } } } }] } });
+    }
+    assert.equal(url.href, share);
+    return new Response(`<head><meta property="og:image" content="${original}"></head>`);
+  });
 
-  const first = interaction(videoId, { hora: '20:30', gif });
+  const first = interaction(videoId, { hora: '20:30', gif: share });
   const second = interaction(textId, { hora: '20:30', texto: 'Con texto', gif: ` <${giphy}> ` });
   await programar.execute(first, { scheduledPosts: scheduler });
   await programar.execute(second, { scheduledPosts: scheduler });
   assert.match(first.replies.at(-1).content, /Guardado para/);
   assert.match(second.replies.at(-1).content, /Guardado para/);
+  await scheduler.schedule({ id: imageId, guildId, channelId, author, dueAt: Date.now() + 86400000, gifUrl: share });
 
   assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, videoId)), ['post.json']);
+  const stored = JSON.parse(await fs.readFile(path.join(config.scheduleDir, videoId, 'post.json'), 'utf8'));
+  assert.equal(stored.gifUrl, original);
   await restarted.start();
-  assert.deepEqual(sent.map((payload) => payload.content), [undefined, gif, undefined, giphy]);
-  assert.equal(sent[0].embeds[0].toJSON().author.name, author.name);
-  assert.equal(sent[2].embeds[0].toJSON().description, 'Con texto');
-  assert.equal(sent[0].files, undefined);
+  const cards = sent.filter((payload) => payload.embeds);
+  assert.equal(cards.length, 3);
+  for (const [id, url] of [[videoId, original], [textId, giphy], [imageId, original]]) {
+    const index = sent.findIndex((payload) => payload.nonce === `${id}-card`);
+    assert.ok(index >= 0);
+    assert.equal(sent[index].embeds[0].toJSON().author.name, author.name);
+    assert.equal(sent[index + 1].nonce, id);
+    assert.equal(sent[index + 1].content, url);
+  }
+  assert.equal(cards.find((payload) => payload.nonce === `${textId}-card`).embeds[0].toJSON().description, 'Con texto');
+  assert.ok(sent.every((payload) => payload.files === undefined));
+  assert.equal(fetch.mock.calls.length, 2);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
+});
+
+test('GIF share pages prefer the original GIF from the provider over previews', async (t) => {
+  const { resolveGifLink } = require('../src/providers/gifLinks');
+  const giphyShare = 'https://giphy.com/gifs/cat-JIX9t2j0ZTN9S';
+  const giphyPage = 'https://giphy.com/gifs/JIX9t2j0ZTN9S';
+  const giphyGif = 'https://media4.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif?x=1&y=2';
+  const tenorPage = 'https://tenor.com/view/cat-heart-gif-2288393601976623407';
+  const tenorGif = 'https://media1.tenor.com/m/H8IB20gX4S8AAAAC/cat-heart-cat.gif';
+  const klipyGif = 'https://static.klipy.com/ii/fixture/original.gif';
+  const klipyPage = 'https://klipy.com/gifs/another-gif';
+  const klipyApi = 'https://api.klipy.com/api/v1/test-key/gifs/items?slugs=another-gif';
+  const pages = new Map([
+    [giphyShare, Response.redirect(giphyPage)],
+    [giphyPage, new Response(`<head>
+      <meta name="twitter:image" content="https://media4.giphy.com/media/example/giphy_s.gif">
+      <meta property="og:image" content="https://media4.giphy.com/media/example/giphy.webp">
+      <meta property="og:image" content="https://example.com/untrusted.gif">
+      <meta content='${giphyGif.replace('&', '&amp;')}' property='og:image'>
+    </head>`)],
+    [tenorPage, new Response(`<head><meta property="og:image" content="${tenorGif}"></head>`)],
+    [klipyPage, new Response(`<head><meta property="og:image" content="${klipyGif}"></head>`)],
+    [klipyApi, Response.json({ data: { data: [{ slug: 'another-gif', file: { hd: { gif: { url: klipyGif } } } }] } })],
+  ]);
+  t.mock.method(globalThis, 'fetch', async (url) => pages.get(url.href));
+  assert.equal(await resolveGifLink(giphyShare), giphyGif);
+  assert.equal(await resolveGifLink(tenorPage), tenorGif);
+  assert.equal(await resolveGifLink(klipyPage), klipyGif);
+  assert.equal(await resolveGifLink(klipyPage, 'test-key'), klipyGif);
+});
+
+test('/programar requests a direct GIF instead of following a share page redirect off the provider', async (t) => {
+  const { programar } = require('../src/commands');
+  const page = 'https://tenor.com/view/redirected-gif';
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://example.com/'));
+  const command = interaction(imageId, { hora: '20:30', gif: page });
+  await programar.execute(command, { scheduledPosts: { schedule: () => assert.fail('GIF was not resolved') } });
+  assert.match(command.replies.at(-1).content, /Pega el enlace directo al archivo/);
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url] }) => url.href), [page]);
 });
 
 test('a saved GIF selection still publishes with the author card after restart', async (t) => {

@@ -14,7 +14,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 Usa una hora de 24 horas como `20:30`. El bot publica en este canal a la hora indicada. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
 
-En `/programar`, añade al menos texto, un adjunto o un enlace en `gif`. La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. Copia el enlace del GIF y pégalo en `gif`. Puedes programarlo junto con texto o adjuntos.
+En `/programar`, añade al menos texto, un adjunto o un enlace en `gif`. Pega la URL HTTPS de un `.gif` o de su página en KLIPY, GIPHY o Tenor. El bot busca el enlace original del GIF. Si la página no lo ofrece, pega el enlace directo al archivo.
 
 Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imágenes, los vídeos y los enlaces de GIF aparecen debajo.
 
@@ -47,6 +47,7 @@ Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imá
 /video url:https://www.youtube.com/watch?v=AiQAyz2n9LY programar:20:30
 /programar hora:21:15 texto:Empieza el directo en 15 minutos
 /programar hora:21:15 gif:https://media.giphy.com/media/ICOgUNjpvO0PC/giphy.gif texto:¡Enhorabuena!
+/programar hora:21:15 gif:https://klipy.com/gifs/heart-shape-heart-sign
 /video url:https://open.spotify.com/track/6PSFclnJArpyAdCKczoK07
 /video url:https://x.com/…/status/… descripcion:True
 /video url:https://www.reddit.com/r/…/comments/…/ spoiler:True

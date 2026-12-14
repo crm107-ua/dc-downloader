@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isGuildAllowed } = require('../config');
+const { resolveGifLink } = require('../providers/gifLinks');
 const { isBotUnavailable } = require('../utils/botAvailability');
 const { authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
 const { CREDIT, gifImageUrl } = require('./gifCatalog');
@@ -73,7 +74,11 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
       enforceNonce: true,
     };
     const payload = { ...sendOptions };
-    if (job.gifUrl) payload.content = job.gifUrl;
+    if (job.gifUrl) {
+      // Older jobs may still hold the share page instead of the GIF URL.
+      job.gifUrl = await resolveGifLink(job.gifUrl, config.klipyApiKey).catch(() => job.gifUrl);
+      payload.content = job.gifUrl;
+    }
     const attachments = job.attachments ?? (job.media ? [job.media] : []);
     for (const [index, media] of attachments.entries()) {
       if (!MEDIA.test(media.name)) throw new Error('Archivo programado inválido.');

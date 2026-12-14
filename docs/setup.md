@@ -52,6 +52,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `TEMP_DIR` | No | Workspace local | `./temp` |
 | `TEMP_MAX_AGE_HOURS` | No | GC residuos locales | `24` |
 | `SCHEDULE_DIR` | No | Directorio persistente de publicaciones, fuera de `TEMP_DIR` y de rutas públicas | `~/.dc-downloader/scheduled` |
+| `KLIPY_API_KEY` | No | Clave de KLIPY autorizada para consultar sus GIF por slug desde el servidor | — |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |
 | `R2_ENABLED` | No | `1` = entrega por R2 para vídeos largos o que exceden el tope del adjunto con sus dimensiones originales | `0` |

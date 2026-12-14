@@ -1,29 +1,12 @@
 const { MessageFlags, SlashCommandBuilder } = require('discord.js');
 const { getConfig } = require('../config');
+const { parseGifUrl, resolveGifLink } = require('../providers/gifLinks');
 const { enqueue } = require('../services/jobQueue');
 const { prepareUploadedMedia, validateUploadSize } = require('../services/uploadedMedia');
 const { formatDownloadError } = require('../utils/downloadError');
 const { createProgressReporter } = require('../utils/progress');
 const { requester } = require('../utils/publication');
 const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime');
-
-const GIF_HOSTS = ['klipy.com', 'giphy.com', 'tenor.com', 'gph.is'];
-
-function parseGifUrl(value) {
-  const link = value?.trim().replace(/^<(https:\/\/.+)>$/i, '$1');
-  if (!link) return null;
-
-  const url = /^https:\/\//i.test(link) && URL.canParse(link) ? new URL(link) : null;
-  const isGifLink = url && (/\.gif$/i.test(url.pathname) ||
-    GIF_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)));
-  if (
-    !isGifLink || url.username || url.password || url.port || url.pathname === '/' ||
-    url.href.length > 2000 || /[\\\s<>|`]/.test(link)
-  ) {
-    throw new Error('En `gif`, pega un enlace HTTPS directo a un `.gif` o un enlace de KLIPY, GIPHY o Tenor.');
-  }
-  return url.href;
-}
 
 const data = new SlashCommandBuilder()
   .setName('programar')
@@ -65,10 +48,11 @@ async function execute(interaction, { scheduledPosts }) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const post = {
     id: interaction.id, guildId: interaction.guildId, channelId: interaction.channelId,
-    dueAt, author: requester(interaction), text, ...(gifUrl ? { gifUrl } : {}),
+    dueAt, author: requester(interaction), text,
   };
   let progress;
   try {
+    if (gifUrl) post.gifUrl = await resolveGifLink(gifUrl, config.klipyApiKey);
     if (attachments.length) {
       progress = createProgressReporter(interaction, { qualityMode: 'auto' });
       await enqueue(async () => {
