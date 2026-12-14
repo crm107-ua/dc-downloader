@@ -19,6 +19,7 @@ function getConfig() {
   // Global max duration (all providers). Attachment path only used for clips ≤ R2_LONG_VIDEO_SECONDS.
   const maxDuration = Number(process.env.MAX_DURATION_SECONDS || 1800);
   const maxFileSizeMb = Number(process.env.MAX_FILE_SIZE_MB || 10);
+  const maxUploadVideoBytes = Math.floor(Number(process.env.MAX_UPLOAD_VIDEO_MB || 200) * 1024 * 1024);
   const tempDir = process.env.TEMP_DIR || './temp';
   const tempMaxAgeHours = Number(process.env.TEMP_MAX_AGE_HOURS || 24);
   const r2LongVideoSeconds = Number(process.env.R2_LONG_VIDEO_SECONDS || 300);
@@ -70,6 +71,9 @@ function getConfig() {
     maxDurationSeconds,
     maxFileSizeMb: Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10,
     maxFileSizeBytes: Math.floor((Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10) * 1024 * 1024),
+    maxUploadVideoBytes: Number.isSafeInteger(maxUploadVideoBytes) && maxUploadVideoBytes > 0
+      ? maxUploadVideoBytes
+      : 200 * 1024 * 1024,
     tempDir,
     scheduleDir: process.env.SCHEDULE_DIR || path.join(os.homedir(), '.dc-downloader', 'scheduled'),
     tempMaxAgeHours: Number.isFinite(tempMaxAgeHours) && tempMaxAgeHours > 0 ? tempMaxAgeHours : 24,

@@ -102,8 +102,8 @@ El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, 
 ## Publicaciones programadas
 
 - `scheduleTime.js` convierte la próxima hora `HH:mm` en Madrid a una fecha UTC. El horario que pasa durante el apagado mantiene su fecha original.
-- `/video` prepara el resultado en `jobQueue`. `/programar` usa la misma cola y `compressToLimit` para sus adjuntos de vídeo. El texto y el archivo listo se registran juntos antes de confirmar la publicación.
-- `scheduledPosts.js` publica un único mensaje con la tarjeta de autor y el archivo o enlace. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
+- `/video` prepara el resultado en `jobQueue`. `/programar` valida `MAX_UPLOAD_VIDEO_MB` antes de descargar un vídeo de la galería y usa la misma cola y `compressToLimit`. Borra el original después del encode. El texto y los archivos preparados se registran juntos antes de confirmar la publicación.
+- `scheduledPosts.js` publica un único mensaje con la tarjeta de autor, los adjuntos o el enlace. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
 - El worker revisa pendientes en `ClientReady`, valida el servidor y el canal de destino, y reintenta errores con espera progresiva. Tras confirmar Discord el envío, borra la copia local. Usa un nonce estable para deduplicar reintentos recientes.
 
 Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAttempts`.

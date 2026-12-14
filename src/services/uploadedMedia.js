@@ -6,6 +6,25 @@ const { pipeline } = require('node:stream/promises');
 const { compressToLimit, probeDuration } = require('./compressor');
 const { scheduleTempCleanup } = require('./tempCleanup');
 
+const MIB = 1024 * 1024;
+const IMAGE_EXTENSIONS = new Set(['.jpg', '.png', '.gif', '.webp']);
+
+function attachmentLimit(config, sizeLimit) {
+  return Math.min(config.maxFileSizeBytes, 10 * MIB, sizeLimit || Infinity);
+}
+
+function validateUploadSize(attachment, config, kind, sizeLimit) {
+  if (!Number.isSafeInteger(attachment.size) || attachment.size < 1) {
+    throw new Error('El adjunto de Discord no tiene un tamaño válido.');
+  }
+  const limit = kind === 'video' ? config.maxUploadVideoBytes : attachmentLimit(config, sizeLimit);
+  if (attachment.size > limit) {
+    const mb = (limit / MIB).toLocaleString('es-ES', { maximumFractionDigits: 2 });
+    const subject = kind === 'video' ? 'El vídeo original' : 'La imagen o el GIF';
+    throw new Error(`${subject} supera el límite de ${mb} MB.`);
+  }
+}
+
 async function mediaFormat(file) {
   const header = Buffer.alloc(16);
   const handle = await fs.open(file, 'r');
@@ -27,7 +46,7 @@ async function mediaFormat(file) {
 async function fetchAttachment(attachment, output) {
   const url = new URL(attachment.url);
   if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname) ||
-      !url.pathname.startsWith('/attachments/') || !Number.isSafeInteger(attachment.size) || attachment.size < 1) {
+      !url.pathname.startsWith('/attachments/')) {
     throw new Error('El adjunto de Discord no es válido.');
   }
   let bytes = 0;
@@ -48,7 +67,8 @@ async function fetchAttachment(attachment, output) {
   }
 }
 
-async function prepareUploadedMedia(attachment, config, { sizeLimit, traceId, onProgress }) {
+async function prepareUploadedMedia(attachment, config, { kind, sizeLimit, traceId, onProgress }) {
+  validateUploadSize(attachment, config, kind, sizeLimit);
   await fs.mkdir(config.tempDir, { recursive: true });
   scheduleTempCleanup(config);
   const jobDir = await fs.mkdtemp(path.join(config.tempDir, 'upload-'));
@@ -60,15 +80,12 @@ async function prepareUploadedMedia(attachment, config, { sizeLimit, traceId, on
     await onProgress(5, 'download');
     await fetchAttachment(attachment, source);
     const ext = await mediaFormat(source);
+    const image = IMAGE_EXTENSIONS.has(ext);
+    if (kind === 'video' && image) throw new Error('Usa el campo imagen para subir una imagen o un GIF.');
+    if (kind === 'image' && !image) throw new Error('Usa el campo video para subir un vídeo.');
     const input = source + ext;
     await fs.rename(source, input);
-    const maxBytes = Math.min(config.maxFileSizeBytes, 10 * 1024 * 1024, sizeLimit || Infinity);
-    if (['.jpg', '.png', '.gif', '.webp'].includes(ext)) {
-      if (attachment.size > maxBytes) {
-        throw new Error(`La imagen supera el límite de ${(maxBytes / 1024 / 1024).toFixed(1)} MB.`);
-      }
-      return { filePath: input, delivery: 'attachment', cleanup };
-    }
+    if (image) return { filePath: input, delivery: 'attachment', cleanup };
 
     await onProgress(20, 'metadata');
     const duration = await probeDuration(input).catch(() => {
@@ -79,10 +96,11 @@ async function prepareUploadedMedia(attachment, config, { sizeLimit, traceId, on
     }
     await onProgress(30, 'compress');
     const compressed = await compressToLimit(
-      input, path.join(jobDir, 'attachment.mp4'), maxBytes,
+      input, path.join(jobDir, 'attachment.mp4'), attachmentLimit(config, sizeLimit),
       (percent) => onProgress(30 + percent * 0.65, 'compress'),
       { qualityMode: 'auto', traceId }
     );
+    await fs.rm(input);
     return { filePath: compressed.outputPath, delivery: 'attachment', cleanup };
   } catch (err) {
     await cleanup();
@@ -90,4 +108,4 @@ async function prepareUploadedMedia(attachment, config, { sizeLimit, traceId, on
   }
 }
 
-module.exports = { prepareUploadedMedia };
+module.exports = { prepareUploadedMedia, validateUploadSize };

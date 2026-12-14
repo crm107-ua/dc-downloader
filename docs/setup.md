@@ -48,6 +48,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | No | `1` → «Servidor apagado, prueba más tarde.» | `0` |
 | `MAX_DURATION_SECONDS` | No | Tope pre-download | `1800` |
 | `MAX_FILE_SIZE_MB` | No | Tope adjunto / encode | `10` |
+| `MAX_UPLOAD_VIDEO_MB` | No | Tamaño máximo antes de descargar o comprimir un vídeo de la galería en `/programar` | `200` |
 | `TEMP_DIR` | No | Workspace local | `./temp` |
 | `TEMP_MAX_AGE_HOURS` | No | GC residuos locales | `24` |
 | `SCHEDULE_DIR` | No | Directorio persistente de publicaciones, fuera de `TEMP_DIR` y de rutas públicas | `~/.dc-downloader/scheduled` |

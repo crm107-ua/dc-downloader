@@ -99,7 +99,7 @@ test('restart delivers overdue text, attachment and hosted video with a persiste
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
 
-function interaction(id, strings, attachment) {
+function interaction(id, strings, attachments = {}) {
   const replies = [];
   const messages = [];
   return {
@@ -108,7 +108,7 @@ function interaction(id, strings, attachment) {
     options: {
       getString: (name) => strings[name] ?? null,
       getBoolean: (name) => name === 'descripcion' || name === 'spoiler',
-      getAttachment: () => attachment,
+      getAttachment: (name) => attachments[name] ?? null,
     },
     async deferReply() {},
     async editReply(payload) { replies.push(payload); },
@@ -132,7 +132,7 @@ test('slash commands publish immediately or keep the prepared card and media for
   const { video, programar } = require('../src/commands');
   assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
   assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
-    ['hora', true], ['texto', true], ['archivo', false],
+    ['hora', true], ['texto', false], ['video', false], ['imagen', false],
   ]);
   const url = 'https://www.youtube.com/watch?v=4OxS96K5F8E';
   const instant = interaction(videoId, { url, calidad: 'alta' });
@@ -158,7 +158,37 @@ test('slash commands publish immediately or keep the prepared card and media for
   assert.equal(cleanupCount, 2);
 });
 
-test('/programar stores a gallery video and image, with the shared encoder enforcing the size', async (t) => {
+test('/programar rejects an empty publication or an oversized video before fetching it', async (t) => {
+  const { getConfig } = require('../src/config');
+  const { validateUploadSize } = require('../src/services/uploadedMedia');
+  const { programar } = require('../src/commands');
+  const previous = process.env.MAX_UPLOAD_VIDEO_MB;
+  delete process.env.MAX_UPLOAD_VIDEO_MB;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MAX_UPLOAD_VIDEO_MB;
+    else process.env.MAX_UPLOAD_VIDEO_MB = previous;
+  });
+  const cap = 200 * 1024 * 1024;
+  assert.equal(getConfig().maxUploadVideoBytes, cap);
+  validateUploadSize({ size: cap }, getConfig(), 'video');
+
+  process.env.MAX_UPLOAD_VIDEO_MB = '12.5';
+  const limit = 12.5 * 1024 * 1024;
+  assert.equal(getConfig().maxUploadVideoBytes, limit);
+  const never = () => assert.fail('Invalid input must not be fetched or scheduled');
+  t.mock.method(globalThis, 'fetch', never);
+  const context = { scheduledPosts: { schedule: never } };
+  const empty = interaction(textId, { hora: '20:30', texto: '  ' });
+  await programar.execute(empty, context);
+  assert.match(empty.replies.at(-1).content, /Añade texto/);
+  const large = interaction(videoId, { hora: '20:30' }, {
+    video: { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: limit + 1 },
+  });
+  await programar.execute(large, context);
+  assert.match(large.replies.at(-1).content, /vídeo original supera el límite de 12,5 MB/);
+});
+
+test('/programar combines text, gallery video and animated GIF, and cleans both copies after sending', async (t) => {
   const { programar } = require('../src/commands');
   const config = await workspace(t);
   const previous = { TEMP_DIR: process.env.TEMP_DIR, R2_ENABLED: process.env.R2_ENABLED };
@@ -170,23 +200,31 @@ test('/programar stores a gallery video and image, with the shared encoder enfor
       else process.env[key] = value;
     }
   });
-  const ctx = { scheduledPosts: createScheduledPosts(fakeClient(() => assert.fail('Unexpected send')), config) };
+  const sent = [];
+  const scheduler = createScheduledPosts(fakeClient(async (payload) => {
+    sent.push({ payload, files: await Promise.all(payload.files.map((file) => fs.readFile(file.attachment))) });
+  }), config, { now: () => Date.now() + 2 * 86400000 });
+  t.after(() => scheduler.stop());
+  const ctx = { scheduledPosts: scheduler };
   const input = path.join(config.dir, 'fixture.mp4');
   await run('ffmpeg', [
     '-f', 'lavfi', '-i', 'testsrc2=size=480x854:rate=12',
     '-f', 'lavfi', '-i', 'sine=frequency=440',
     '-t', '2', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', input,
   ]);
-  let bytes = await fs.readFile(input);
-  t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
-  const upload = { url: 'https://cdn.discordapp.com/attachments/1/2/media', size: bytes.length };
-  const video = interaction(videoId, { hora: '20:30', texto: 'Vídeo de la galería' }, upload);
-  video.attachmentSizeLimit = 160 * 1024;
-  assert.ok(upload.size > video.attachmentSizeLimit);
-  await programar.execute(video, ctx);
-  assert.match(video.replies.at(-1).content, /Guardado para/);
-  const saved = path.join(config.scheduleDir, videoId, 'media.mp4');
-  assert.ok((await fs.stat(saved)).size <= video.attachmentSizeLimit);
+  const animation = path.join(config.dir, 'fixture.gif');
+  await run('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=size=32x32:rate=5', '-t', '1', animation]);
+  const [videoBytes, gifBytes] = await Promise.all([fs.readFile(input), fs.readFile(animation)]);
+  const video = { url: 'https://cdn.discordapp.com/attachments/1/2/video', size: videoBytes.length };
+  const imagen = { url: 'https://cdn.discordapp.com/attachments/1/3/gif', size: gifBytes.length };
+  t.mock.method(globalThis, 'fetch', async (url) => new Response(url.href === video.url ? videoBytes : gifBytes));
+  const combined = interaction(videoId, { hora: '20:30', texto: 'Vídeo y GIF' }, { video, imagen });
+  combined.attachmentSizeLimit = 160 * 1024;
+  assert.ok(video.size > combined.attachmentSizeLimit);
+  await programar.execute(combined, ctx);
+  assert.match(combined.replies.at(-1).content, /Guardado para/);
+  const saved = path.join(config.scheduleDir, videoId, 'media-1.mp4');
+  assert.ok((await fs.stat(saved)).size <= combined.attachmentSizeLimit);
   const { stdout } = await run('ffprobe', [
     '-v', 'error', '-show_entries', 'stream=codec_name,width,height', '-of', 'json', saved,
   ]);
@@ -194,10 +232,16 @@ test('/programar stores a gallery video and image, with the shared encoder enfor
     { codec_name: 'h264', width: 480, height: 854 }, { codec_name: 'aac' },
   ]);
 
-  bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
-  const image = interaction(imageId, { hora: '20:30', texto: 'Foto de la galería' }, { ...upload, size: bytes.length });
-  await programar.execute(image, ctx);
-  assert.match(image.replies.at(-1).content, /Guardado para/);
-  assert.deepEqual(await fs.readFile(path.join(config.scheduleDir, imageId, 'media.png')), bytes);
+  const gifOnly = interaction(imageId, { hora: '20:30' }, { imagen });
+  await programar.execute(gifOnly, ctx);
+  assert.match(gifOnly.replies.at(-1).content, /Guardado para/);
+  assert.deepEqual(await fs.readFile(path.join(config.scheduleDir, imageId, 'media.gif')), gifBytes);
   assert.deepEqual(await fs.readdir(config.tempDir), []);
+  await scheduler.start();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].payload.embeds[0].toJSON().description, 'Vídeo y GIF');
+  assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.gif']);
+  assert.deepEqual(sent[0].files[1], gifBytes);
+  assert.deepEqual(sent[1].files, [gifBytes]);
+  assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });

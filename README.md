@@ -34,13 +34,13 @@ Recibe `/video url`, resuelve el proveedor, encola el job, comprueba duración *
 La compresión conserva la resolución y la orientación de la fuente disponible. Cuando un vídeo no cabe como adjunto a esa resolución, puede entregarse por R2 si está configurado.
 El modo `auto` intenta primero una sola pasada rápida y usa dos pasadas de respaldo cuando hace falta.
 
-Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` guarda un texto con una imagen o un vídeo opcional. Los dos comandos usan la hora de Madrid y recuperan los envíos pendientes al volver a conectarse.
+Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` permite combinar texto, vídeo e imagen o GIF, con al menos uno de los tres campos. Los dos comandos usan la hora de Madrid y recuperan los envíos pendientes al volver a conectarse.
 
 YouTube prueba automáticamente otros formatos y clientes de extracción ante un 403 o un fallo recuperable. La [guía de diagnóstico](docs/troubleshooting.md#youtube-403) incluye las pruebas y la versión de yt-dlp que usa producción.
 
 | | |
 |---|---|
-| Entrada | `/video` + `descripcion` · `spoiler` · `programar` · `/programar` para texto y adjunto opcional |
+| Entrada | `/video` + `descripcion` · `spoiler` · `programar` · `/programar` para texto, vídeo e imagen o GIF |
 | Duración | Pre-check (`MAX_DURATION_SECONDS`, 1800 s) |
 | Adjunto | ≤ `MAX_FILE_SIZE_MB` (10 MB); >5 min → R2 |
 | Cola | Un job activo; el resto espera |

@@ -28,7 +28,7 @@ Entrada Claude: [`CLAUDE.md`](CLAUDE.md). Hub humano: [`README.md`](README.md). 
 
 Bot Discord (Node.js, CommonJS, discord.js v14) que:
 
-1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora texto [archivo]`.
+1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora [texto] [video] [imagen]` con al menos uno de los tres campos.
 2. Resuelve el proveedor por hostname (Spotify puede `resolveSource` → YouTube).
 3. Encola el job (un solo encode/descarga a la vez).
 4. Comprueba duración **antes** de descargar.
@@ -66,7 +66,7 @@ src/
 
   commands/
     video.js               # /video — defer, cola, caption, spoiler, hora opcional
-    programar.js           # /programar — texto, hora y adjunto opcional
+    programar.js           # /programar — hora y combinación de texto, vídeo e imagen o GIF
     help.js                # /help ephemeral
 
   providers/
@@ -215,6 +215,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `DISCORD_BOT_TOKEN` / `DISCORD_CLIENT_ID` | Login / registro commands |
 | `DISCORD_ALLOWED_GUILD_IDS` | Allowlist (vacío = todos) |
 | `MAX_DURATION_SECONDS` / `MAX_FILE_SIZE_MB` | Pre-check / tope adjunto |
+| `MAX_UPLOAD_VIDEO_MB` | Tamaño original permitido para vídeo de galería (defecto 200) |
 | `TEMP_DIR` / `TEMP_MAX_AGE_HOURS` | Workspace + GC |
 | `SCHEDULE_DIR` | Datos programados persistentes fuera de TEMP_DIR |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |

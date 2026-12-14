@@ -6,7 +6,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 ```
 /video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]
-/programar hora:HH:mm texto:<mensaje> [archivo:<imagen o vídeo>]
+/programar hora:HH:mm [texto:<mensaje>] [video:<vídeo>] [imagen:<imagen o GIF>]
 /help
 ```
 
@@ -14,7 +14,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 
 Usa una hora de 24 horas como `20:30`. El envío se hace en este canal a la próxima aparición de esa hora en Madrid. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
 
-En `/programar`, el texto es obligatorio y puedes adjuntar un archivo de tu galería. El vídeo se comprime en modo automático para caber en 10 MB. Las imágenes JPG, PNG, GIF y WebP deben caber dentro del límite del adjunto.
+En `/programar`, añade al menos uno de los tres campos y combínalos como quieras. `imagen` admite GIF animado, JPG, PNG y WebP dentro del límite del adjunto. El vídeo de la galería admite hasta 200 MB antes de comprimirlo en modo automático para caber en 10 MB. El bot borra el original al comprimirlo y la copia preparada cuando Discord confirma el envío.
 
 ## Descripción (opcional)
 
