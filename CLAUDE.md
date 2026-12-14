@@ -18,7 +18,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - Duración **antes** de descargar y adjunto ≤ `MAX_FILE_SIZE_MB`. Los vídeos de más de 5 min se entregan por R2.
 - Compresión con las dimensiones y orientación de la fuente para todos los proveedores. R2 también admite vídeos que excedan el límite del adjunto con sus dimensiones originales, salvo si el provider exige adjunto.
 - `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Los logs de vídeo incluyen tiempos de cola, proceso y envío.
-- `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales, y entrégalos desde el worker al conectar a Discord.
+- `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales. Al entregarlos, envía primero la tarjeta de autor y guarda su estado antes de enviar los adjuntos o enlaces.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.
 - En `/programar`, la opción `gif` solo admite enlaces HTTPS a un `.gif` o de KLIPY, GIPHY o Tenor. Conserva el enlace en el contenido de la publicación.
 - Sin secretos en git (`.env`, cookies, tokens).

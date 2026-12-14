@@ -14,7 +14,7 @@ Si Discord muestra opciones viejas: reinicia el bot o `npm run register`.
 
 Introduce la hora en formato **HH:mm** (24 horas). Si la hora de hoy ya pasó, el bot programa una sola publicación para el día siguiente. La confirmación privada indica la fecha y hora exactas. Si el contenido tarda más en prepararse o el bot está apagado, lo publica en cuanto el archivo esté listo y vuelva a estar conectado.
 
-`/programar` admite texto de hasta 4096 caracteres, un vídeo, una imagen de galería y un GIF. La publicación necesita al menos uno de esos elementos. Se envían juntos con la tarjeta de autor.
+`/programar` admite texto de hasta 4096 caracteres, un vídeo, una imagen de galería y un GIF. La publicación necesita al menos uno de esos elementos. La tarjeta de autor contiene el texto y se envía primero. Los adjuntos y el enlace se publican en el mensaje siguiente.
 
 La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. El bot envía el enlace en el mensaje programado para que Discord pueda mostrar su vista previa.
 

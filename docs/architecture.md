@@ -104,9 +104,9 @@ El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, 
 - `scheduleTime.js` convierte la próxima hora `HH:mm` de `Europe/Madrid` a una fecha UTC. La confirmación privada muestra la fecha y la hora. El horario que pasa durante el apagado mantiene su fecha original.
 - `/video` prepara el resultado en `jobQueue`. `/programar` valida `MAX_UPLOAD_VIDEO_MB` antes de descargar un vídeo de la galería y usa la misma cola y `compressToLimit`. Borra el original después del encode. El texto y los archivos preparados se registran juntos antes de confirmar la publicación.
 - `uploadedMedia.js` acepta las rutas `attachments` y `ephemeral-attachments` de la CDN de Discord y descarga cada adjunto con su firma intacta antes de guardar el trabajo.
-- `scheduledPosts.js` publica un único mensaje con la tarjeta de autor, los adjuntos o el enlace. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
+- `scheduledPosts.js` publica primero la tarjeta de autor con el texto. Envía los adjuntos y el enlace en un segundo mensaje y registra la tarjeta como enviada para reintentar el contenido pendiente tras un reinicio. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
 - `/programar` guarda `gif` como una URL HTTPS y la coloca en el contenido del mensaje. `gifCatalog.js` permite terminar de publicar trabajos pendientes que guardaron un identificador de GIF antes del cambio a enlaces.
-- El worker revisa pendientes en `ClientReady`, valida el servidor y el canal de destino, y reintenta errores con espera progresiva. Tras confirmar Discord el envío, borra la copia local. Usa un nonce estable para deduplicar reintentos recientes.
+- El worker revisa pendientes en `ClientReady`, valida el servidor y el canal de destino, y reintenta errores con espera progresiva. Tras confirmar Discord el envío, borra la copia local. Usa un nonce estable por mensaje para deduplicar reintentos recientes.
 
 Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAttempts`.
 

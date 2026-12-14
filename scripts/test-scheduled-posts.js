@@ -46,7 +46,7 @@ test('HH:mm resolves to the next Madrid time with winter, summer and DST changes
   assert.throws(() => at('24:00', '2026-12-14T19:00Z'), /HH:mm/);
 });
 
-test('restart delivers overdue text, attachment and hosted video with a persisted retry', async (t) => {
+test('overdue posts send the author card first and retry failed media after restart', async (t) => {
   const config = await workspace(t);
   const media = path.join(config.dir, 'source.mp4');
   await fs.writeFile(media, 'survives deletion of the original');
@@ -84,18 +84,23 @@ test('restart delivers overdue text, attachment and hosted video with a persiste
 
   time += 120000;
   await second.start();
-  assert.deepEqual(sent.map((payload) => payload.nonce), [textId, imageId]);
-  assert.equal(sent[0].embeds[0].toJSON().description, 'Texto de prueba');
-  assert.equal(sent[1].content, '||https://example.com/hosted.mp4||');
+  assert.deepEqual(sent.map((payload) => payload.nonce), [`${videoId}-card`, textId, `${imageId}-card`, imageId]);
+  assert.equal(sent[0].embeds[0].toJSON().author.name, author.name);
+  assert.equal(sent[0].files, undefined);
+  assert.equal(sent[1].embeds[0].toJSON().description, 'Texto de prueba');
+  assert.equal(sent[2].embeds[0].toJSON().author.name, author.name);
+  assert.equal(sent[3].content, '||https://example.com/hosted.mp4||');
+  assert.equal(sent[3].embeds, undefined);
   assert.deepEqual(await fs.readdir(config.scheduleDir), [videoId]);
   await second.stop();
 
   time += 15000;
   await third.start();
-  assert.equal(sent.length, 3);
-  const attachment = sent[2];
+  assert.equal(sent.length, 5);
+  const attachment = sent[4];
   assert.equal(attachment.nonce, videoId);
   assert.equal(attachment.enforceNonce, true);
+  assert.equal(attachment.embeds, undefined);
   assert.match(attachment.files[0].name, /^SPOILER_/);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
@@ -181,8 +186,9 @@ test('/programar publishes GIF service links as Discord message content after re
 
   assert.deepEqual(await fs.readdir(path.join(config.scheduleDir, videoId)), ['post.json']);
   await restarted.start();
-  assert.deepEqual(sent.map((payload) => payload.content), [gif, giphy]);
-  assert.equal(sent[1].embeds[0].toJSON().description, 'Con texto');
+  assert.deepEqual(sent.map((payload) => payload.content), [undefined, gif, undefined, giphy]);
+  assert.equal(sent[0].embeds[0].toJSON().author.name, author.name);
+  assert.equal(sent[2].embeds[0].toJSON().description, 'Con texto');
   assert.equal(sent[0].files, undefined);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });
@@ -264,7 +270,7 @@ test('/programar saves signed Discord video and image uploads and accepts a regu
   });
   const sent = [];
   const scheduler = createScheduledPosts(fakeClient(async (payload) => {
-    sent.push({ payload, files: await Promise.all(payload.files.map((file) => fs.readFile(file.attachment))) });
+    sent.push({ payload, files: await Promise.all((payload.files ?? []).map((file) => fs.readFile(file.attachment))) });
   }), config, { now: () => Date.now() + 2 * 86400000 });
   t.after(() => scheduler.stop());
   const ctx = { scheduledPosts: scheduler };
@@ -315,11 +321,15 @@ test('/programar saves signed Discord video and image uploads and accepts a regu
   assert.deepEqual(await fs.readFile(path.join(config.scheduleDir, imageId, 'media.gif')), gifBytes);
   assert.deepEqual(await fs.readdir(config.tempDir), []);
   await scheduler.start();
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 4);
+  assert.deepEqual(sent.map(({ payload }) => payload.nonce), [`${videoId}-card`, videoId, `${imageId}-card`, imageId]);
   assert.equal(sent[0].payload.embeds[0].toJSON().description, 'Vídeo y GIF');
-  assert.equal(sent[0].payload.content, gif);
-  assert.deepEqual(sent[0].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.png']);
-  assert.deepEqual(sent[0].files[1], pictureBytes);
-  assert.deepEqual(sent[1].files, [gifBytes]);
+  assert.deepEqual(sent[0].files, []);
+  assert.equal(sent[1].payload.content, gif);
+  assert.equal(sent[1].payload.embeds, undefined);
+  assert.deepEqual(sent[1].payload.files.map((file) => file.name), ['programado-1.mp4', 'programado-2.png']);
+  assert.deepEqual(sent[1].files[1], pictureBytes);
+  assert.equal(sent[2].payload.embeds[0].toJSON().author.name, author.name);
+  assert.deepEqual(sent[3].files, [gifBytes]);
   assert.deepEqual(await fs.readdir(config.scheduleDir), []);
 });

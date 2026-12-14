@@ -67,12 +67,12 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
     const card = authorCard(job.author, job.text);
     const gifImage = gifImageUrl(job.gifEmoji);
     if (gifImage) card.setImage(gifImage).setFooter({ text: CREDIT });
-    const payload = {
-      embeds: [card],
+    const sendOptions = {
       allowedMentions: { parse: [] },
       nonce: job.id,
       enforceNonce: true,
     };
+    const payload = { ...sendOptions };
     if (job.gifUrl) payload.content = job.gifUrl;
     const attachments = job.attachments ?? (job.media ? [job.media] : []);
     for (const [index, media] of attachments.entries()) {
@@ -89,6 +89,17 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
         const name = attachments.length > 1 ? `programado-${index + 1}` : 'programado';
         (payload.files ??= []).push(mediaAttachment(file, name, job.spoiler));
       }
+    }
+    const cardPayload = { ...sendOptions, embeds: [card] };
+    if (!payload.content && !payload.files?.length) {
+      await channel.send(cardPayload);
+      return;
+    }
+
+    if (!job.authorSent) {
+      await channel.send({ ...cardPayload, nonce: `${job.id}-card` });
+      job.authorSent = true;
+      await writeJob(jobDir, job);
     }
     await channel.send(payload);
   }

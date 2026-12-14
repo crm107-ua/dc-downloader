@@ -16,6 +16,8 @@ Usa una hora de 24 horas como `20:30`. El bot publica en este canal a la hora in
 
 En `/programar`, añade al menos texto, un adjunto o un enlace en `gif`. La opción `gif` solo admite un enlace HTTPS directo a un archivo `.gif` o un enlace de KLIPY, GIPHY o Tenor. Copia el enlace del GIF y pégalo en `gif`. Puedes programarlo junto con texto o adjuntos.
 
+Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imágenes, los vídeos y los enlaces de GIF aparecen debajo.
+
 `imagen` admite GIF animado, JPG, PNG y WebP dentro del límite del adjunto. El vídeo de la galería admite hasta 200 MB antes de comprimirlo en modo automático para caber en 10 MB. El bot borra el original al comprimirlo y la copia preparada cuando Discord confirma el envío.
 
 ## Descripción (opcional)
