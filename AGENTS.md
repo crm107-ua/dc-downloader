@@ -28,7 +28,7 @@ Entrada Claude: [`CLAUDE.md`](CLAUDE.md). Hub humano: [`README.md`](README.md). 
 
 Bot Discord (Node.js, CommonJS, discord.js v14) que:
 
-1. Recibe `/video url` (+ `calidad` / `descripcion` / `spoiler` opcionales).
+1. Recibe `/video url` (+ `programar` / `descripcion` / `spoiler` opcionales) y `/programar hora texto [archivo]`.
 2. Resuelve el proveedor por hostname (Spotify puede `resolveSource` → YouTube).
 3. Encola el job (un solo encode/descarga a la vez).
 4. Comprueba duración **antes** de descargar.
@@ -65,7 +65,8 @@ src/
   config.js                # getConfig, isGuildAllowed, parseAllowedUrl
 
   commands/
-    video.js               # /video — defer, cola, calidad, caption, spoiler
+    video.js               # /video — defer, cola, caption, spoiler, hora opcional
+    programar.js           # /programar — texto, hora y adjunto opcional
     help.js                # /help ephemeral
 
   providers/
@@ -79,6 +80,8 @@ src/
     compressor.js          # FFmpeg; modos rapida|auto|alta + hosted HQ
     r2Storage.js           # Cloudflare R2 (vídeos >5 min)
     jobQueue.js            # FIFO global enqueue()
+    scheduledPosts.js      # Publicaciones persistentes y recuperación
+    uploadedMedia.js       # Adjuntos Discord → compresor compartido
     tempCleanup.js         # Barrido TEMP_DIR + presupuesto R2
 
   utils/
@@ -121,7 +124,8 @@ InteractionCreate (/video)
   → cleanup jobDir
 ```
 
-- **Calidad por defecto:** `auto`. Opciones: `rapida` | `auto` | `alta`.
+- Los comandos usan modo **`auto`**. El compresor conserva `rapida` y `alta` para uso interno.
+- Las publicaciones programadas guardan el mensaje y el archivo preparado en `SCHEDULE_DIR`. El worker usa `Europe/Madrid` para interpretar la hora y envía lo pendiente al conectar.
 - **Descripción:** `descripcion` → `provider.resolveCaption` o meta yt-dlp; sin `*cursiva*`.
 - **Spoiler:** `attachment.setSpoiler(true)` → `SPOILER_…`; R2: `||url||`.
 
@@ -212,6 +216,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `DISCORD_ALLOWED_GUILD_IDS` | Allowlist (vacío = todos) |
 | `MAX_DURATION_SECONDS` / `MAX_FILE_SIZE_MB` | Pre-check / tope adjunto |
 | `TEMP_DIR` / `TEMP_MAX_AGE_HOURS` | Workspace + GC |
+| `SCHEDULE_DIR` | Datos programados persistentes fuera de TEMP_DIR |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | Apagado lógico |
@@ -231,6 +236,7 @@ npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
 node --test scripts/test-video-dimensions.js
+node --test scripts/test-scheduled-posts.js
 npm run test:e2e
 npm run verify:bins
 ```
@@ -259,7 +265,7 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - Truncar stdout de `--dump-json` (rompe JSON de YouTube).
 - Preferir CMAF de Reddit sobre DASH (vídeo mudo).
 - Commit de `.env`, cookies o claves SSH.
-- Docs que digan “`calidad` solo YouTube” (es global).
+- Reintroducir el selector `calidad` de Discord al editar los perfiles internos.
 - Subir `MAX_FILE_SIZE_MB` por encima del límite real de Discord sin avisar.
 - Spoiler vía opciones del constructor de `AttachmentBuilder`.
 

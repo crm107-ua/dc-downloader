@@ -4,6 +4,7 @@ bin/
 cookies*.txt
 **/youtube-cookies.txt
 temp/
+/scheduled/
 *.mp4
 *.webm
 *.mkv

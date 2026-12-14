@@ -992,31 +992,34 @@ async function downloadAndPrepare(url, options = {}) {
       if (prepared.skipped) {
         console.log(`[${platform}] already Discord-safe — uploading without re-encode`);
       }
-      await onProgress(88, 'upload');
-      const key = buildObjectKey(jobId, '.mp4');
-      console.log(
-        `[${platform}] uploading to R2 key=${key} (${(prepared.sizeBytes / 1024 / 1024).toFixed(1)} MB)...`
-      );
-      const uploaded = await uploadFile(config, prepared.outputPath, key, {
-        contentType: 'video/mp4',
-        onProgress: (pct) => onProgress(mapRange(pct, 88, 97), 'upload'),
-      });
-      await onProgress(97, 'upload');
-      if (uploaded.fifo && uploaded.fifo.removed > 0) {
-        console.log(`[r2-fifo] evicted ${uploaded.fifo.removed} older object(s) after upload`);
+      let uploaded;
+      if (!options.deferHostedUpload) {
+        await onProgress(88, 'upload');
+        const key = buildObjectKey(jobId, '.mp4');
+        console.log(
+          `[${platform}] uploading to R2 key=${key} (${(prepared.sizeBytes / 1024 / 1024).toFixed(1)} MB)...`
+        );
+        uploaded = await uploadFile(config, prepared.outputPath, key, {
+          contentType: 'video/mp4',
+          onProgress: (pct) => onProgress(mapRange(pct, 88, 97), 'upload'),
+        });
+        await onProgress(97, 'upload');
+        if (uploaded.fifo && uploaded.fifo.removed > 0) {
+          console.log(`[r2-fifo] evicted ${uploaded.fifo.removed} older object(s) after upload`);
+        }
       }
 
       return {
-        filePath: null,
-        publicUrl: uploaded.publicUrl,
-        r2Key: uploaded.key,
+        filePath: uploaded ? null : prepared.outputPath,
+        publicUrl: uploaded?.publicUrl ?? null,
+        r2Key: uploaded?.key,
         delivery: 'r2',
         title: meta.title || meta.id || 'video',
         platform,
         providerLabel: provider.label,
         qualityMode,
         mediaType: 'video',
-        sizeBytes: uploaded.sizeBytes,
+        sizeBytes: uploaded?.sizeBytes ?? prepared.sizeBytes,
         durationSeconds: prepared.durationSeconds,
         hadWatermarkOnly,
         caption,

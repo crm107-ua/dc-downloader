@@ -48,7 +48,7 @@ function publicObjectUrl(config, key) {
   return `${base}/${safeKey}`;
 }
 
-async function listAllObjects(client, bucket) {
+async function listAllObjects(client, bucket, signal) {
   const objects = [];
   let continuationToken;
   do {
@@ -56,7 +56,8 @@ async function listAllObjects(client, bucket) {
       new ListObjectsV2Command({
         Bucket: bucket,
         ContinuationToken: continuationToken,
-      })
+      }),
+      { abortSignal: signal }
     );
     for (const obj of listed.Contents || []) {
       if (obj && obj.Key) objects.push(obj);
@@ -126,14 +127,16 @@ async function uploadFile(config, localPath, key, options = {}) {
       ...common,
       Body: body,
       ContentLength: sizeBytes,
-    })
+    }),
+    { abortSignal: options.signal }
   );
   if (typeof options.onProgress === 'function') options.onProgress(100);
 
   // Verify object exists before handing Discord a URL (avoids 404 / no player).
   try {
     const head = await client.send(
-      new HeadObjectCommand({ Bucket: config.r2Bucket, Key: key })
+      new HeadObjectCommand({ Bucket: config.r2Bucket, Key: key }),
+      { abortSignal: options.signal }
     );
     if (!head || !head.ContentLength) {
       throw new Error('R2 HeadObject vacío tras subir.');
@@ -147,7 +150,7 @@ async function uploadFile(config, localPath, key, options = {}) {
   const publicUrl = publicObjectUrl(config, key);
   // Public probe — Discord needs a 200 + video/mp4 to unfurl the player.
   try {
-    const probe = await fetch(publicUrl, { method: 'HEAD', redirect: 'follow' });
+    const probe = await fetch(publicUrl, { method: 'HEAD', redirect: 'follow', signal: options.signal });
     if (!probe.ok) {
       throw new Error(`URL pública R2 respondió HTTP ${probe.status}`);
     }
@@ -158,7 +161,7 @@ async function uploadFile(config, localPath, key, options = {}) {
   }
 
   // FIFO eviction so free-tier usage stays under the soft cap (default 9 GB of 10 GB).
-  const fifo = await enforceStorageBudget(config, { protectKey: key }).catch((err) => {
+  const fifo = await enforceStorageBudget(config, { protectKey: key, signal: options.signal }).catch((err) => {
     console.warn('[r2-fifo] enforce failed:', err.message || err);
     return { removed: 0, totalBytes: null };
   });
@@ -191,7 +194,7 @@ async function deleteObject(config, key) {
  * until under the cap. Newest uploads (protectKey) are deleted last.
  *
  * @param {object} config
- * @param {{ protectKey?: string }} [options]
+ * @param {{ protectKey?: string, signal?: AbortSignal }} [options]
  * @returns {Promise<{ removed: number, totalBytes: number, maxBytes: number }>}
  */
 async function enforceStorageBudget(config, options = {}) {
@@ -200,7 +203,7 @@ async function enforceStorageBudget(config, options = {}) {
   }
   const maxBytes = config.r2MaxStorageBytes;
   const client = createR2Client(config);
-  const objects = await listAllObjects(client, config.r2Bucket);
+  const objects = await listAllObjects(client, config.r2Bucket, options.signal);
 
   let totalBytes = objects.reduce((sum, obj) => sum + (Number(obj.Size) || 0), 0);
   if (totalBytes <= maxBytes) {
@@ -231,7 +234,8 @@ async function enforceStorageBudget(config, options = {}) {
       new DeleteObjectsCommand({
         Bucket: config.r2Bucket,
         Delete: { Objects: chunk, Quiet: true },
-      })
+      }),
+      { abortSignal: options.signal }
     );
     removed += chunk.length;
   }

@@ -37,7 +37,8 @@ async function main() {
   const data = video.data.toJSON();
   const opts = (data.options || []).map((o) => o.name);
   console.log(opts.includes('descripcion') ? 'OK slash:descripcion' : 'FAIL slash:descripcion');
-  console.log(opts.includes('calidad') ? 'OK slash:calidad' : 'FAIL slash:calidad');
+  console.log(opts.includes('programar') ? 'OK slash:programar' : 'FAIL slash:programar');
+  console.log(opts.includes('calidad') ? 'FAIL slash:calidad' : 'OK slash:calidad desactivada');
 }
 
 main().catch((e) => {

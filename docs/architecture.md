@@ -10,7 +10,7 @@ Firma: **by Wanikoko**.
 
 ```
 Usuario Discord
-      │  /video url [calidad] [descripcion] [spoiler]
+      │  /video url [descripcion] [spoiler] [programar]
       ▼
 ┌─────────────────┐
 │  index.js       │  guard de guild · slash commands · BOT_OFFLINE
@@ -98,6 +98,13 @@ Usuario Discord
 | `rapida` | Presets rápidos, una pasada |
 
 El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, compresión, subida a R2 y envío a Discord cuando aplica. Cada registro `[compress] pass` indica el preset, el número de pasada y su duración.
+
+## Publicaciones programadas
+
+- `scheduleTime.js` convierte la próxima hora `HH:mm` en Madrid a una fecha UTC. El horario que pasa durante el apagado mantiene su fecha original.
+- `/video` prepara el resultado en `jobQueue`. `/programar` usa la misma cola y `compressToLimit` para sus adjuntos de vídeo. El texto y el archivo listo se registran juntos antes de confirmar la publicación.
+- `scheduledPosts.js` publica un único mensaje con la tarjeta de autor y el archivo o enlace. Para un vídeo alojado, guarda una copia local y sube a R2 al publicar. El directorio persistente queda fuera del barrido de temporales.
+- El worker revisa pendientes en `ClientReady`, valida el servidor y el canal de destino, y reintenta errores con espera progresiva. Tras confirmar Discord el envío, borra la copia local. Usa un nonce estable para deduplicar reintentos recientes.
 
 Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAttempts`.
 

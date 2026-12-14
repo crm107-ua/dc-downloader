@@ -29,6 +29,8 @@ dc-downloader/
     ├── register-commands.js  # Slash commands por guild
     ├── config.js             # Env + validación URL
     ├── commands/
+    │   ├── index.js           # Registro de comandos
+    │   ├── programar.js
     │   ├── video.js
     │   └── help.js
     ├── providers/
@@ -37,12 +39,16 @@ dc-downloader/
     │   ├── formats.js
     │   └── x | reddit | youtube | tiktok | instagram | facebook | spotify
     ├── services/
+    │   ├── scheduledPosts.js  # Publicaciones persistentes y recuperación
+    │   ├── uploadedMedia.js   # Preparación de adjuntos de Discord
     │   ├── downloader.js
     │   ├── compressor.js
     │   ├── r2Storage.js
     │   ├── jobQueue.js
     │   └── tempCleanup.js
     └── utils/
+        ├── scheduleTime.js
+        ├── publication.js
         ├── progress.js
         ├── bins.js
         ├── botAvailability.js

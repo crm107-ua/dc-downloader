@@ -1,0 +1,203 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { createScheduledPosts } = require('../src/services/scheduledPosts');
+const { nextMadridTime } = require('../src/utils/scheduleTime');
+const { run } = require('../src/services/compressor');
+
+const author = { name: 'Usuario de prueba', iconURL: 'https://cdn.discordapp.com/embed/avatars/0.png' };
+const guildId = '123456789012345678';
+const channelId = '123456789012345679';
+const videoId = '123456789012345680';
+const textId = '123456789012345681';
+const imageId = '123456789012345682';
+
+async function workspace(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dc-schedule-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return {
+    dir,
+    tempDir: path.join(dir, 'temp'),
+    scheduleDir: path.join(dir, 'scheduled'),
+    maxFileSizeBytes: 10 * 1024 * 1024,
+    maxDurationSeconds: 1800,
+    allowedGuildIds: [guildId],
+  };
+}
+
+function fakeClient(send) {
+  return { isReady: () => true, channels: {
+    async fetch(id) {
+      assert.equal(id, channelId);
+      return { guildId, send };
+    },
+  } };
+}
+
+test('HH:mm resolves to the next Madrid time with winter, summer and DST changes', () => {
+  const at = (time, date) => new Date(nextMadridTime(time, Date.parse(date))).toISOString();
+  assert.equal(at('20:30', '2026-12-14T19:00Z'), '2026-12-14T19:30:00.000Z');
+  assert.equal(at('20:30', '2026-07-12T19:00Z'), '2026-07-13T18:30:00.000Z');
+  assert.equal(at('02:30', '2026-10-25T00:45Z'), '2026-10-25T01:30:00.000Z');
+  assert.throws(() => at('02:30', '2026-03-29T00:15Z'), /cambio de hora/);
+  assert.throws(() => at('24:00', '2026-12-14T19:00Z'), /HH:mm/);
+});
+
+test('restart delivers overdue text, attachment and hosted video with a persisted retry', async (t) => {
+  const config = await workspace(t);
+  const media = path.join(config.dir, 'source.mp4');
+  await fs.writeFile(media, 'survives deletion of the original');
+  let time = Date.parse('2026-12-14T19:00Z');
+  const post = { guildId, channelId, author, dueAt: time + 60000 };
+  const sent = [];
+  let failOnce = true;
+  const client = fakeClient(async (payload) => {
+    if (payload.nonce === videoId && failOnce) {
+      failOnce = false;
+      throw new Error('Temporary outage');
+    }
+    if (payload.files) {
+      assert.equal(await fs.readFile(payload.files[0].attachment, 'utf8'), 'survives deletion of the original');
+    }
+    sent.push(payload);
+  });
+  const upload = async (_, file, key) => {
+    assert.equal(await fs.readFile(file, 'utf8'), 'survives deletion of the original');
+    assert.match(key, /scheduled-\d+\.mp4$/);
+    return { publicUrl: 'https://example.com/hosted.mp4' };
+  };
+  const first = createScheduledPosts(client, config, { now: () => time, upload });
+  const second = createScheduledPosts(client, config, { now: () => time, upload });
+  const third = createScheduledPosts(client, config, { now: () => time, upload });
+  t.after(() => Promise.all([first.stop(), second.stop(), third.stop()]));
+
+  await first.schedule({ ...post, id: videoId, spoiler: true }, { filePath: media, delivery: 'attachment' });
+  await first.schedule({ ...post, id: textId, text: 'Texto de prueba' });
+  await first.schedule({ ...post, id: imageId, spoiler: true }, { filePath: media, delivery: 'r2' });
+  await fs.unlink(media);
+  await first.start();
+  assert.equal(sent.length, 0);
+  await first.stop();
+
+  time += 120000;
+  await second.start();
+  assert.deepEqual(sent.map((payload) => payload.nonce), [textId, imageId]);
+  assert.equal(sent[0].embeds[0].toJSON().description, 'Texto de prueba');
+  assert.equal(sent[1].content, '||https://example.com/hosted.mp4||');
+  assert.deepEqual(await fs.readdir(config.scheduleDir), [videoId]);
+  await second.stop();
+
+  time += 15000;
+  await third.start();
+  assert.equal(sent.length, 3);
+  const attachment = sent[2];
+  assert.equal(attachment.nonce, videoId);
+  assert.equal(attachment.enforceNonce, true);
+  assert.match(attachment.files[0].name, /^SPOILER_/);
+  assert.deepEqual(await fs.readdir(config.scheduleDir), []);
+});
+
+function interaction(id, strings, attachment) {
+  const replies = [];
+  const messages = [];
+  return {
+    id, guildId, channelId, replies, messages,
+    user: { username: author.name, displayAvatarURL: () => author.iconURL },
+    options: {
+      getString: (name) => strings[name] ?? null,
+      getBoolean: (name) => name === 'descripcion' || name === 'spoiler',
+      getAttachment: () => attachment,
+    },
+    async deferReply() {},
+    async editReply(payload) { replies.push(payload); },
+    async reply(payload) { replies.push(payload); },
+    async deleteReply() {},
+    channel: { async send(payload) { messages.push(payload); } },
+  };
+}
+
+test('slash commands publish immediately or keep the prepared card and media for later', async (t) => {
+  const dl = require('../src/services/downloader');
+  const calls = [];
+  let cleanupCount = 0;
+  t.mock.method(dl, 'downloadAndPrepare', async (_, opts) => {
+    calls.push(opts);
+    return {
+      platform: 'youtube', delivery: 'attachment', filePath: 'video.mp4',
+      caption: 'Texto del vídeo', cleanup: () => { cleanupCount += 1; },
+    };
+  });
+  const { video, programar } = require('../src/commands');
+  assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
+  assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
+    ['hora', true], ['texto', true], ['archivo', false],
+  ]);
+  const url = 'https://www.youtube.com/watch?v=4OxS96K5F8E';
+  const instant = interaction(videoId, { url, calidad: 'alta' });
+  await video.execute(instant);
+  assert.equal(instant.messages.length, 2);
+  assert.equal(calls[0].qualityMode, 'auto');
+  assert.equal(calls[0].deferHostedUpload, false);
+  assert.equal(instant.messages[0].embeds[0].toJSON().description, 'Texto del vídeo');
+
+  const scheduled = interaction(videoId, { url, programar: '20:30' });
+  const text = interaction(textId, { texto: 'Aviso', hora: '20:30' });
+  const saved = [];
+  const context = { scheduledPosts: { async schedule(...args) { saved.push(args); } } };
+  await video.execute(scheduled, context);
+  await programar.execute(text, context);
+  assert.equal(calls[1].deferHostedUpload, true);
+  assert.equal(scheduled.messages.length, 0);
+  assert.equal(text.messages.length, 0);
+  assert.equal(saved[0][0].text, 'Texto del vídeo');
+  assert.equal(saved[0][0].spoiler, true);
+  assert.equal(saved[1][0].text, 'Aviso');
+  assert.match(scheduled.replies.at(-1).content, /hora de Madrid/);
+  assert.equal(cleanupCount, 2);
+});
+
+test('/programar stores a gallery video and image, with the shared encoder enforcing the size', async (t) => {
+  const { programar } = require('../src/commands');
+  const config = await workspace(t);
+  const previous = { TEMP_DIR: process.env.TEMP_DIR, R2_ENABLED: process.env.R2_ENABLED };
+  process.env.TEMP_DIR = config.tempDir;
+  process.env.R2_ENABLED = '0';
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const ctx = { scheduledPosts: createScheduledPosts(fakeClient(() => assert.fail('Unexpected send')), config) };
+  const input = path.join(config.dir, 'fixture.mp4');
+  await run('ffmpeg', [
+    '-f', 'lavfi', '-i', 'testsrc2=size=480x854:rate=12',
+    '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '2', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', input,
+  ]);
+  let bytes = await fs.readFile(input);
+  t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
+  const upload = { url: 'https://cdn.discordapp.com/attachments/1/2/media', size: bytes.length };
+  const video = interaction(videoId, { hora: '20:30', texto: 'Vídeo de la galería' }, upload);
+  video.attachmentSizeLimit = 160 * 1024;
+  assert.ok(upload.size > video.attachmentSizeLimit);
+  await programar.execute(video, ctx);
+  assert.match(video.replies.at(-1).content, /Guardado para/);
+  const saved = path.join(config.scheduleDir, videoId, 'media.mp4');
+  assert.ok((await fs.stat(saved)).size <= video.attachmentSizeLimit);
+  const { stdout } = await run('ffprobe', [
+    '-v', 'error', '-show_entries', 'stream=codec_name,width,height', '-of', 'json', saved,
+  ]);
+  assert.deepEqual(JSON.parse(stdout).streams, [
+    { codec_name: 'h264', width: 480, height: 854 }, { codec_name: 'aac' },
+  ]);
+
+  bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
+  const image = interaction(imageId, { hora: '20:30', texto: 'Foto de la galería' }, { ...upload, size: bytes.length });
+  await programar.execute(image, ctx);
+  assert.match(image.replies.at(-1).content, /Guardado para/);
+  assert.deepEqual(await fs.readFile(path.join(config.scheduleDir, imageId, 'media.png')), bytes);
+  assert.deepEqual(await fs.readdir(config.tempDir), []);
+});

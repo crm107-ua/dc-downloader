@@ -1,11 +1,10 @@
 const {
   SlashCommandBuilder,
-  AttachmentBuilder,
+  MessageFlags,
   ActionRowBuilder,
   StringSelectMenuBuilder,
   EmbedBuilder,
 } = require('discord.js');
-const path = require('path');
 const { parseAllowedUrl } = require('../config');
 const { resolveProviderByUrl } = require('../providers');
 const { downloadAndPrepare, listMediaChoices } = require('../services/downloader');
@@ -13,6 +12,8 @@ const { enqueue } = require('../services/jobQueue');
 const { createProgressReporter } = require('../utils/progress');
 const { normalizeQualityMode } = require('../services/compressor');
 const { formatDownloadError } = require('../utils/downloadError');
+const { requester, authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
+const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime');
 const {
   isInstagramMediaPost,
   mayBeInstagramCarousel,
@@ -31,17 +32,6 @@ const data = new SlashCommandBuilder()
       .setDescription('Enlace del video o track de Spotify')
       .setRequired(true)
   )
-  .addStringOption((option) =>
-    option
-      .setName('calidad')
-      .setDescription('Compresión: auto (defecto) · alta · rapida')
-      .setRequired(false)
-      .addChoices(
-        { name: 'Auto (recomendado)', value: 'auto' },
-        { name: 'Alta (más lento, mejor imagen)', value: 'alta' },
-        { name: 'Rápida (menos calidad)', value: 'rapida' }
-      )
-  )
   .addBooleanOption((option) =>
     option
       .setName('descripcion')
@@ -53,6 +43,11 @@ const data = new SlashCommandBuilder()
       .setName('spoiler')
       .setDescription('Envía el media como spoiler de Discord (contenido delicado)')
       .setRequired(false)
+  )
+  .addStringOption((option) =>
+    option.setName('programar')
+      .setDescription('Hora de envío en España peninsular (HH:mm), por ejemplo 20:30')
+      .setMaxLength(5)
   );
 
 /**
@@ -140,24 +135,32 @@ async function promptCarouselChoice(interaction, choices) {
   return { playlistItem, mediaKind };
 }
 
-async function execute(interaction) {
+function postCaption(result, includeDescription) {
+  if (!includeDescription || !result.caption) return '';
+  return String(result.caption).replaceAll('`', "'").slice(0, 4096);
+}
+
+async function execute(interaction, { scheduledPosts } = {}) {
   const rawUrl = interaction.options.getString('url', true);
-  const calidadOpt = interaction.options.getString('calidad');
+  const scheduledTime = interaction.options.getString('programar');
   const includeDescription = Boolean(interaction.options.getBoolean('descripcion'));
   const asSpoiler = Boolean(interaction.options.getBoolean('spoiler'));
 
   let url;
+  let dueAt;
   try {
     url = parseAllowedUrl(rawUrl);
+    if (scheduledTime != null) dueAt = nextMadridTime(scheduledTime);
   } catch (err) {
     await interaction.reply({ content: err.message, ephemeral: true });
     return;
   }
 
   const provider = resolveProviderByUrl(url);
-  const qualityMode = normalizeQualityMode(calidadOpt || 'auto');
+  const qualityMode = normalizeQualityMode('auto');
+  const author = requester(interaction, url);
 
-  await interaction.deferReply();
+  await interaction.deferReply(dueAt ? { flags: MessageFlags.Ephemeral } : undefined);
 
   let carouselPick = null;
   if (provider && provider.id === 'instagram' && !isInstagramMediaPost(url)) {
@@ -222,10 +225,11 @@ async function execute(interaction) {
   let result;
   try {
     result = await enqueue(
-      async () =>
-        downloadAndPrepare(url, {
+      async () => {
+        const prepared = await downloadAndPrepare(url, {
           qualityMode,
           traceId,
+          deferHostedUpload: Boolean(dueAt),
           playlistItem: carouselPick ? carouselPick.playlistItem : undefined,
           mediaKind: carouselPick ? carouselPick.mediaKind : undefined,
           includeDescription,
@@ -233,7 +237,17 @@ async function execute(interaction) {
             markStage(stage === 'upload' ? 'r2Upload' : stage);
             return progress.update(percent, stage);
           },
-        }),
+        });
+        if (!dueAt) return prepared;
+        try {
+          await scheduledPosts.schedule({
+            id: traceId, guildId: interaction.guildId, channelId: interaction.channelId,
+            dueAt, author, text: postCaption(prepared, includeDescription), spoiler: asSpoiler,
+          }, prepared);
+        } finally {
+          prepared.cleanup();
+        }
+      },
       {
         onQueued: (info) => {
           // Only show queue UI if someone is ahead
@@ -256,8 +270,17 @@ async function execute(interaction) {
     try {
       await interaction.editReply({ content, embeds: [], components: [] });
     } catch {
-      await interaction.channel.send({ content }).catch(() => {});
+      if (!dueAt) await interaction.channel.send({ content }).catch(() => {});
     }
+    return;
+  }
+
+  if (dueAt) {
+    logTimings('scheduled');
+    await progress.close();
+    await interaction.editReply({
+      content: scheduleConfirmation(dueAt), embeds: [], components: [],
+    }).catch(() => {});
     return;
   }
 
@@ -269,26 +292,7 @@ async function execute(interaction) {
     await progress.close();
     await interaction.deleteReply().catch(() => {});
 
-    const requesterName =
-      (interaction.member && interaction.member.displayName) ||
-      interaction.user.globalName ||
-      interaction.user.username;
-    // Compact card: avatar + "Name · 🔗" (+ optional post caption under it).
-    const requesterEmbed = new EmbedBuilder()
-      .setColor(0x2b2d31)
-      .setAuthor({
-        name: `${requesterName} · 🔗`,
-        iconURL: interaction.user.displayAvatarURL({ size: 64 }),
-        url,
-      });
-
-    if (includeDescription && result.caption) {
-      // Plain text (no wrapping *italics*): Discord cuts italic at newlines / "*".
-      const safe = String(result.caption)
-        .replace(/\\/g, '\\\\')
-        .replace(/`/g, "'");
-      requesterEmbed.setDescription(safe.slice(0, 4096));
-    }
+    const requesterEmbed = authorCard(author, postCaption(result, includeDescription));
 
     // Card first (username · 🔗 ± caption), then media.
     // Use channel.send (not interaction followUp) so delivery survives expired tokens.
@@ -305,21 +309,13 @@ async function execute(interaction) {
     if (result.delivery === 'r2' && result.publicUrl) {
       // Bare MP4 URL → Discord unfurls the inline player.
       // Spoiler-tag the URL when requested (attachment spoiler only works for files).
-      const content = asSpoiler ? `||${result.publicUrl}||` : result.publicUrl;
+      const content = spoilerLink(result.publicUrl, asSpoiler);
       await channel.send({ content });
       console.log(`[video] r2 link sent ${result.publicUrl}`);
     } else {
-      const isImage = result.mediaType === 'image';
-      const ext = isImage
-        ? path.extname(result.filePath) || '.jpg'
-        : '.mp4';
-      const safeName = `${result.platform}-${Date.now()}${ext}`;
-      // discord.js ignores `{ spoiler: true }` in the ctor — must call setSpoiler()
-      // so the file is named SPOILER_… (Discord's actual spoiler mark).
-      const attachment = new AttachmentBuilder(result.filePath, { name: safeName });
-      if (asSpoiler) attachment.setSpoiler(true);
+      const attachment = mediaAttachment(result.filePath, `${result.platform}-${Date.now()}`, asSpoiler);
       await channel.send({ files: [attachment] });
-      console.log(`[video] attachment sent ${safeName} bytes=${result.sizeBytes || 0}`);
+      console.log(`[video] attachment sent ${attachment.name} bytes=${result.sizeBytes || 0}`);
     }
     logTimings('sent');
   } catch (err) {

@@ -4,18 +4,13 @@ const { Client, Events, GatewayIntentBits, ActivityType } = require('discord.js'
 const { getConfig, isGuildAllowed, isGuildAllowlistEnabled } = require('./config');
 const { registerCommands, registerCommandsForGuild } = require('./register-commands');
 const { snapshot: queueSnapshot } = require('./services/jobQueue');
+const { createScheduledPosts } = require('./services/scheduledPosts');
 const {
   isBotUnavailable,
   getOfflineMessage,
   markShuttingDown,
 } = require('./utils/botAvailability');
-const videoCommand = require('./commands/video');
-const helpCommand = require('./commands/help');
-
-const commands = {
-  video: videoCommand,
-  help: helpCommand,
-};
+const commands = require('./commands');
 
 const DENIED_MSG =
   'Este bot solo puede usarse en servidores autorizados. Este servidor no está en la lista permitida.';
@@ -71,12 +66,15 @@ async function main() {
   const client = new Client({
     intents: [GatewayIntentBits.Guilds],
   });
+  const scheduledPosts = createScheduledPosts(client, config);
 
   let exitStarted = false;
   async function gracefulExit(signal) {
     if (exitStarted) return;
     exitStarted = true;
     markShuttingDown(signal);
+    let schedulerDrained = false;
+    scheduledPosts.stop().finally(() => { schedulerDrained = true; });
 
     try {
       client.user?.setPresence({
@@ -90,7 +88,7 @@ async function main() {
     const deadline = Date.now() + 12000;
     while (Date.now() < deadline) {
       const q = queueSnapshot();
-      if (!q.active && q.waiting === 0) break;
+      if (!q.active && q.waiting === 0 && schedulerDrained) break;
       await new Promise((r) => setTimeout(r, 250));
     }
 
@@ -111,6 +109,9 @@ async function main() {
 
   client.once(Events.ClientReady, async (c) => {
     console.log(`Listo como ${c.user.tag}`);
+    scheduledPosts.start().catch((err) => {
+      console.error('[schedule] no se pudo abrir la cola persistente:', err.message);
+    });
 
     if (isBotUnavailable()) {
       try {
@@ -171,7 +172,7 @@ async function main() {
     if (!command) return;
 
     try {
-      await command.execute(interaction);
+      await command.execute(interaction, { scheduledPosts });
     } catch (err) {
       console.error(`Error en /${interaction.commandName}:`, err);
       const payload = {

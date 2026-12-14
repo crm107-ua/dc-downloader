@@ -5,17 +5,16 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 ## Comandos
 
 ```
-/video url:<enlace> [calidad] [descripcion] [spoiler]
+/video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]
+/programar hora:HH:mm texto:<mensaje> [archivo:<imagen o vídeo>]
 /help
 ```
 
-## Calidad (opcional)
+## Publicar más tarde
 
-| Valor | Efecto |
-|-------|--------|
-| *(omitida)* / `auto` | Una pasada rápida primero, con dos pasadas de respaldo (defecto) |
-| `alta` | Mejor imagen, más lento |
-| `rapida` | Más rápido, menor calidad |
+Usa una hora de 24 horas como `20:30`. El envío se hace en este canal a la próxima aparición de esa hora en Madrid. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.
+
+En `/programar`, el texto es obligatorio y puedes adjuntar un archivo de tu galería. El vídeo se comprime en modo automático para caber en 10 MB. Las imágenes JPG, PNG, GIF y WebP deben caber dentro del límite del adjunto.
 
 ## Descripción (opcional)
 
@@ -41,7 +40,8 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 ## Ejemplo
 
 ```
-/video url:https://www.youtube.com/watch?v=AiQAyz2n9LY calidad:alta
+/video url:https://www.youtube.com/watch?v=AiQAyz2n9LY programar:20:30
+/programar hora:21:15 texto:Empieza el directo en 15 minutos
 /video url:https://open.spotify.com/track/6PSFclnJArpyAdCKczoK07
 /video url:https://x.com/…/status/… descripcion:True
 /video url:https://www.reddit.com/r/…/comments/…/ spoiler:True
@@ -70,7 +70,7 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 ## Notas
 
 - Barra de progreso mientras descarga y comprime
-- Los tres modos de calidad comprimen el vídeo conservando la resolución, la orientación y la proporción de la fuente.
+- La compresión automática conserva la resolución, la orientación y la proporción de la fuente.
 - Al terminar: card del usuario (avatar + nombre) + media
 - Con `descripcion`, el texto del post va en esa card
 - Los enlaces de radio de YouTube descargan el vídeo indicado en `v`. Si falla una ruta de descarga, el bot prueba otras automáticamente.

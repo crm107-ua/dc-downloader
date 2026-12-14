@@ -50,6 +50,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `MAX_FILE_SIZE_MB` | No | Tope adjunto / encode | `10` |
 | `TEMP_DIR` | No | Workspace local | `./temp` |
 | `TEMP_MAX_AGE_HOURS` | No | GC residuos locales | `24` |
+| `SCHEDULE_DIR` | No | Directorio persistente de publicaciones, fuera de `TEMP_DIR` y de rutas públicas | `~/.dc-downloader/scheduled` |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |
 | `R2_ENABLED` | No | `1` = entrega por R2 para vídeos largos o que exceden el tope del adjunto con sus dimensiones originales | `0` |
@@ -88,6 +89,7 @@ pm2 logs dc-downloader
 - **No** reiniciar ni parar otros procesos PM2 del mismo host.
 - Un solo proceso con el mismo token (no local + prod a la vez).
 - En `pm2 stop` / SIGTERM el bot drena la cola (~12 s) y responde «Servidor apagado…» a comandos nuevos.
+- Para recuperar publicaciones tras reiniciar el VPS, PM2 debe arrancar con el sistema y restaurar `dc-downloader`. Mantén sincronizado el reloj del sistema. El bot convierte los horarios con `Europe/Madrid`.
 
 ---
 
@@ -99,6 +101,7 @@ npm run test:download -- youtube
 npm run test:download -- youtube-403
 node --test scripts/test-youtube-fallback.js
 node --test scripts/test-video-dimensions.js
+node --test scripts/test-scheduled-posts.js
 npm run test:e2e
 npm run test:e2e -- spotify_amor
 npm run verify:bins

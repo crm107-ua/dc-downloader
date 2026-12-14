@@ -1,0 +1,93 @@
+const fs = require('node:fs/promises');
+const { createWriteStream } = require('node:fs');
+const path = require('node:path');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { compressToLimit, probeDuration } = require('./compressor');
+const { scheduleTempCleanup } = require('./tempCleanup');
+
+async function mediaFormat(file) {
+  const header = Buffer.alloc(16);
+  const handle = await fs.open(file, 'r');
+  try { await handle.read(header); } finally { await handle.close(); }
+  const first = header.toString('ascii', 0, 4);
+  const second = header.toString('ascii', 4, 8);
+  const third = header.toString('ascii', 8, 12);
+  if (header.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return '.png';
+  if (header.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return '.jpg';
+  if (['GIF87a', 'GIF89a'].includes(header.toString('ascii', 0, 6))) return '.gif';
+  if (first === 'RIFF' && third === 'WEBP') return '.webp';
+  if (first === 'RIFF' && third === 'AVI ') return '.avi';
+  if (header.readUInt32BE(0) === 0x1a45dfa3) return '.mkv';
+  if ((second === 'ftyp' && !/^(?:avi[fs]|mif1|msf1|hei[cxms]|hevc)$/.test(third)) ||
+      ['moov', 'mdat', 'wide'].includes(second)) return '.mov';
+  throw new Error('Adjunta un vídeo MP4, MOV, WebM, MKV o AVI, o una imagen JPG, PNG, GIF o WebP.');
+}
+
+async function fetchAttachment(attachment, output) {
+  const url = new URL(attachment.url);
+  if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname) ||
+      !url.pathname.startsWith('/attachments/') || !Number.isSafeInteger(attachment.size) || attachment.size < 1) {
+    throw new Error('El adjunto de Discord no es válido.');
+  }
+  let bytes = 0;
+  const count = new Transform({
+    transform(chunk, _, callback) {
+      bytes += chunk.length;
+      if (bytes > attachment.size) return callback(new Error('Tamaño inesperado del adjunto.'));
+      callback(null, chunk);
+    },
+  });
+  try {
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+    if (!response.ok || !response.body) throw new Error('Descarga del adjunto fallida.');
+    await pipeline(Readable.fromWeb(response.body), count, createWriteStream(output, { flags: 'wx', mode: 0o600 }));
+    if (bytes !== attachment.size) throw new Error('Descarga del adjunto incompleta.');
+  } catch {
+    throw new Error('No se pudo guardar el adjunto de Discord. Vuelve a adjuntarlo e inténtalo de nuevo.');
+  }
+}
+
+async function prepareUploadedMedia(attachment, config, { sizeLimit, traceId, onProgress }) {
+  await fs.mkdir(config.tempDir, { recursive: true });
+  scheduleTempCleanup(config);
+  const jobDir = await fs.mkdtemp(path.join(config.tempDir, 'upload-'));
+  const cleanup = () => fs.rm(jobDir, { recursive: true, force: true }).catch((err) => {
+    console.warn(`[upload] cleanup reason=${err.code || err.name}`);
+  });
+  try {
+    const source = path.join(jobDir, 'source');
+    await onProgress(5, 'download');
+    await fetchAttachment(attachment, source);
+    const ext = await mediaFormat(source);
+    const input = source + ext;
+    await fs.rename(source, input);
+    const maxBytes = Math.min(config.maxFileSizeBytes, 10 * 1024 * 1024, sizeLimit || Infinity);
+    if (['.jpg', '.png', '.gif', '.webp'].includes(ext)) {
+      if (attachment.size > maxBytes) {
+        throw new Error(`La imagen supera el límite de ${(maxBytes / 1024 / 1024).toFixed(1)} MB.`);
+      }
+      return { filePath: input, delivery: 'attachment', cleanup };
+    }
+
+    await onProgress(20, 'metadata');
+    const duration = await probeDuration(input).catch(() => {
+      throw new Error('El archivo adjunto no contiene un vídeo válido.');
+    });
+    if (duration > config.maxDurationSeconds) {
+      throw new Error(`El vídeo supera la duración máxima de ${config.maxDurationSeconds} segundos.`);
+    }
+    await onProgress(30, 'compress');
+    const compressed = await compressToLimit(
+      input, path.join(jobDir, 'attachment.mp4'), maxBytes,
+      (percent) => onProgress(30 + percent * 0.65, 'compress'),
+      { qualityMode: 'auto', traceId }
+    );
+    return { filePath: compressed.outputPath, delivery: 'attachment', cleanup };
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+}
+
+module.exports = { prepareUploadedMedia };

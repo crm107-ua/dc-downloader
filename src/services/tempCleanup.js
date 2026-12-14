@@ -15,7 +15,7 @@ const MIN_INTERVAL_MS = 5 * 60 * 1000;
  * - TEMP_DIR: age-based (TEMP_MAX_AGE_HOURS) — per-job dirs, safe with concurrency
  * - R2: FIFO storage budget (≤ R2_MAX_STORAGE_GB, default 9 of free 10 GB)
  */
-function scheduleTempCleanup() {
+function scheduleTempCleanup(config = getConfig()) {
   const now = Date.now();
   if (inFlight) return inFlight;
   if (now - lastRunAt < MIN_INTERVAL_MS) return Promise.resolve();
@@ -23,8 +23,7 @@ function scheduleTempCleanup() {
   inFlight = (async () => {
     lastRunAt = Date.now();
     try {
-      await sweepExpiredTemp();
-      const config = getConfig();
+      await sweepExpiredTemp(config);
       if (isR2Configured(config)) {
         const r2 = await enforceStorageBudget(config);
         if (r2.removed > 0) {
@@ -41,8 +40,7 @@ function scheduleTempCleanup() {
   return inFlight;
 }
 
-async function sweepExpiredTemp() {
-  const config = getConfig();
+async function sweepExpiredTemp(config = getConfig()) {
   const tempRoot = path.resolve(config.tempDir);
   const maxAgeMs = config.tempMaxAgeHours * 60 * 60 * 1000;
   const cutoff = Date.now() - maxAgeMs;

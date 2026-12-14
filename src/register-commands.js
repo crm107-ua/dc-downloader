@@ -2,11 +2,11 @@ require('dotenv').config();
 
 const { REST, Routes } = require('discord.js');
 const { getConfig } = require('./config');
-const videoCommand = require('./commands/video');
-const helpCommand = require('./commands/help');
+const commands = require('./commands');
+const commandNames = Object.keys(commands).map((name) => `/${name}`).join(', ');
 
 function commandBodies() {
-  return [videoCommand.data.toJSON(), helpCommand.data.toJSON()];
+  return Object.values(commands).map((command) => command.data.toJSON());
 }
 
 function createRest(token) {
@@ -57,7 +57,7 @@ async function registerCommands() {
   for (const guildId of targets) {
     try {
       await registerGuildCommands(rest, config.clientId, guildId, body);
-      console.log(`Guild ${guildId}: /video, /help`);
+      console.log(`Guild ${guildId}: ${commandNames}`);
     } catch (err) {
       console.warn(
         `Guild ${guildId}: no se pudieron registrar comandos (${err.message || err}). ` +
@@ -84,7 +84,7 @@ async function registerCommandsForGuild(guildId) {
   if (!config.token || !config.clientId || !guildId) return;
   const rest = createRest(config.token);
   await registerGuildCommands(rest, config.clientId, String(guildId));
-  console.log(`Guild ${guildId}: /video, /help`);
+  console.log(`Guild ${guildId}: ${commandNames}`);
 }
 
 if (require.main === module) {

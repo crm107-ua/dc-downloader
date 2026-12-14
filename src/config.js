@@ -1,3 +1,5 @@
+const os = require('node:os');
+const path = require('node:path');
 const {
   resolveProviderByUrl,
   resolveProviderByHost,
@@ -69,6 +71,7 @@ function getConfig() {
     maxFileSizeMb: Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10,
     maxFileSizeBytes: Math.floor((Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10) * 1024 * 1024),
     tempDir,
+    scheduleDir: process.env.SCHEDULE_DIR || path.join(os.homedir(), '.dc-downloader', 'scheduled'),
     tempMaxAgeHours: Number.isFinite(tempMaxAgeHours) && tempMaxAgeHours > 0 ? tempMaxAgeHours : 24,
     // Long videos (> threshold) go to Cloudflare R2 at high quality (no 10 MB compress).
     r2Enabled,

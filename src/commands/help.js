@@ -28,7 +28,7 @@ async function execute(interaction) {
         value: [
           '1. Escribe `/video`',
           '2. En **url** pega el enlace (YouTube, TikTok, Instagram, Spotify track, etc.)',
-          '3. Opcional: **calidad**, **descripcion** (texto del post) y **spoiler** (contenido delicado)',
+          '3. Opcional: **descripcion**, **spoiler** y **programar** (hora de envío)',
           '4. Espera: verás una barra de progreso y, al terminar, el vídeo en el chat',
           '',
           'Si el post de Instagram es un carrusel (varias fotos/vídeos), el bot te preguntará cuál quieres.',
@@ -47,13 +47,11 @@ async function execute(interaction) {
         ].join('\n'),
       },
       {
-        name: 'Calidad (opcional)',
+        name: 'Programar una publicación',
         value: [
-          `**auto** — equilibrado (por defecto)`,
-          `**alta** — se ve mejor, tarda más (vídeos cortos)`,
-          `**rapida** — más rápido, un poco peor (vídeos cortos)`,
-          '',
-          `Si el vídeo dura **más de ${longMin} minutos**, da igual la calidad que elijas: se guarda en la máxima calidad posible y se reproduce con un reproductor en el chat (no se aprieta a ${maxMb} MB).`,
+          'Usa **programar** en `/video` o escribe `/programar hora:20:30 texto:Tu mensaje`.',
+          'En `/programar` puedes adjuntar un vídeo o una imagen. Se publica en este canal a la hora indicada en Madrid.',
+          'Si el bot está apagado a esa hora, publica lo pendiente cuando se vuelve a conectar.',
         ].join('\n'),
       },
       {

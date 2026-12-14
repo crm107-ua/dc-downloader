@@ -16,6 +16,7 @@
 | Un vídeo tarda demasiado | Comparar `[video] timing` para localizar la etapa y `[compress] pass` para ver cuánto duró cada pasada. |
 | Comandos duplicados o viejos | `npm run register` / reinicio PM2 (no registrar globales) |
 | Adjunto > límite Discord | `MAX_FILE_SIZE_MB` no debe superar el límite real del servidor |
+| Publicación pendiente al volver el VPS | Verifica que PM2 restableció `dc-downloader`, el reloj está sincronizado y el bot puede enviar en el canal. Revisa `[schedule]` y el directorio `SCHEDULE_DIR`. |
 | El vídeo tiene menos resolución que en la plataforma | Comparar la fuente descargada y la salida con `ffprobe`. El encode conserva la resolución de la variante disponible al bot. |
 
 ---
