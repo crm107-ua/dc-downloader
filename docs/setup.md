@@ -93,6 +93,15 @@ pm2 logs dc-downloader
 - En `pm2 stop` / SIGTERM el bot drena la cola (~12 s) y responde «Servidor apagado…» a comandos nuevos.
 - Para recuperar publicaciones tras reiniciar el VPS, PM2 debe arrancar con el sistema y restaurar `dc-downloader`. Mantén sincronizado el reloj del sistema. El bot convierte los horarios con `Europe/Madrid`.
 
+### Logs
+
+PM2 escribe en `~/.pm2/logs/dc-downloader-out.log` (INFO, `[audit]`) y `~/.pm2/logs/dc-downloader-error.log` (WARN y ERROR, con la causa técnica). Cada línea empieza por `DD/MM/AAAA HH:mm:ss CET|CEST | NIVEL |`. Dentro de un comando, la línea incluye también `req=<id> user=<usuario>`. El formato de `[audit]` y las consultas habituales están en [README › Logs y auditoría](../README.md#logs-y-auditoría).
+
+```bash
+pm2 logs dc-downloader --lines 100 --nostream
+grep '\[audit\].*estado=error' ~/.pm2/logs/dc-downloader-out.log
+```
+
 ---
 
 ## Pruebas sin Discord
@@ -101,9 +110,12 @@ pm2 logs dc-downloader
 npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
+npm run test:download -- heavy   # vídeos 4K/AV1 que agotaban el tiempo de FFmpeg; ejecutar en el VPS
 node --test scripts/test-youtube-fallback.js
 node --test scripts/test-video-dimensions.js
 node --test scripts/test-scheduled-posts.js
+node --test scripts/test-encode-guard.js
+node --test scripts/test-logging.js
 npm run test:e2e
 npm run test:e2e -- spotify_amor
 npm run verify:bins

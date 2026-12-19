@@ -17,7 +17,9 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - Los reintentos de YouTube se configuran en `src/providers/youtube.js` y se ejecutan en el job original.
 - Duración **antes** de descargar y adjunto ≤ `MAX_FILE_SIZE_MB`. Los vídeos de más de 5 min se entregan por R2.
 - Compresión con las dimensiones y orientación de la fuente para todos los proveedores. R2 también admite vídeos que excedan el límite del adjunto con sus dimensiones originales, salvo si el provider exige adjunto.
-- `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Los logs de vídeo incluyen tiempos de cola, proceso y envío.
+- `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Cada pasada tiene un presupuesto de tiempo: si no cabe, se hace un único rescate con un preset más rápido o falla con `ENCODE_TOO_SLOW`. Nunca se reintenta con presets más lentos.
+- El provider elige la variante de la fuente según el presupuesto de la entrega (`formatSort(budget)`). YouTube no baja 4K/AV1 para un adjunto de 10 MB.
+- Cada job deja una línea `[audit]` (`utils/audit.js`) con usuario, proveedor, flags, fuente, salida, encode, tiempos y error. Toda línea de PM2 lleva hora de Madrid y `req`. No escribas en los logs URLs firmadas ni el token.
 - `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales. Al entregarlos, envía primero la tarjeta de autor y guarda su estado antes de enviar los adjuntos o enlaces.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.
 - En `/programar`, resuelve las páginas de GIF con `providers/gifLinks.js` y conserva el enlace directo al publicar después de la tarjeta de autor.

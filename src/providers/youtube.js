@@ -75,6 +75,25 @@ const RECOVERABLE_ERRORS = [
   /no produjo un archivo|no contiene una pista|no se pudo leer la duración/i,
 ];
 
+/**
+ * Source rendition by delivery budget (yt-dlp `res` = short side of the frame).
+ * The compressor keeps the source geometry, so the rendition decides the encode
+ * cost: 4K/AV1 cannot be re-encoded in time on the server and looks worse than
+ * 360p at ~350 kbps. Tiers keep x264 near 0.04 bits/pixel at 30 fps.
+ * [minimum total kbps the budget allows, short side]
+ */
+const ATTACHMENT_RES_TIERS = [[2600, 1080], [1200, 720], [560, 480], [300, 360], [160, 240]];
+// R2: keep YouTube's own H.264 under the remux cap so hosting skips the re-encode.
+const HOSTED_RES_TIERS = [[4500, 1080], [2500, 720]];
+
+function sourceResolutionCap({ durationSeconds, targetBytes, hostedDelivery } = {}) {
+  const seconds = Number(durationSeconds);
+  if (!(seconds > 0) || !(targetBytes > 0)) return hostedDelivery ? 1080 : 720;
+  const budgetKbps = (targetBytes * 8) / seconds / 1000;
+  const tiers = hostedDelivery ? HOSTED_RES_TIERS : ATTACHMENT_RES_TIERS;
+  return tiers.find(([minKbps]) => budgetKbps >= minKbps)?.[1] ?? (hostedDelivery ? 480 : 144);
+}
+
 function extractVideoId(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -95,13 +114,20 @@ function extractVideoId(rawUrl) {
   return null;
 }
 
-function pickFallbackStreams(formats) {
+/** maxShortSide: prefer the largest stream within it, else the smallest above it. */
+function pickFallbackStreams(formats, maxShortSide = Infinity) {
   const available = formats.filter((format) => /^https?:\/\//i.test(format?.url));
   const mime = (format) => format.mimeType || format.type || '';
   const codecs = (format) => `${mime(format)} ${format.codec || ''}`;
   const isAvc = (format) => /\b(?:avc[13]|h264)\b/i.test(codecs(format));
   const isAac = (format) => /\b(?:mp4a|aac)\b/i.test(codecs(format));
-  const height = (format) => Number(format.height) || parseInt(format.qualityLabel || format.quality, 10) || 0;
+  const labelled = (format) => parseInt(format.qualityLabel || format.quality, 10) || 0;
+  const height = (format) => {
+    const width = Number(format.width) || 0;
+    const tall = Number(format.height) || 0;
+    return width && tall ? Math.min(width, tall) : tall || labelled(format);
+  };
+  const fits = (format) => height(format) <= maxShortSide;
   const isMuxed = (format) => Boolean(format.muxed || /\b(?:mp4a|aac|opus|vorbis)\b/i.test(codecs(format)));
 
   const audio = available
@@ -113,20 +139,21 @@ function pickFallbackStreams(formats) {
     )[0];
   const best = available
     .filter((format) => /^video\//i.test(mime(format)) && (audio || isMuxed(format)))
-    .sort((a, b) => height(b) - height(a) || Number(isMuxed(b)) - Number(isMuxed(a)) ||
-      Number(isAvc(b)) - Number(isAvc(a)))[0];
+    .sort((a, b) => Number(fits(b)) - Number(fits(a)) ||
+      (fits(a) ? height(b) - height(a) : height(a) - height(b)) ||
+      Number(isMuxed(b)) - Number(isMuxed(a)) || Number(isAvc(b)) - Number(isAvc(a)))[0];
   if (!best) return null;
   return isMuxed(best) ? { directUrl: best.url } : { directUrl: best.url, audioUrl: audio.url };
 }
 
-function pickFromPipedOrInvidious(payload) {
+function pickFromPipedOrInvidious(payload, maxShortSide) {
   if (!payload || typeof payload !== 'object') return null;
 
   if (Array.isArray(payload.videoStreams) || Array.isArray(payload.audioStreams)) {
     const streams = pickFallbackStreams([
       ...(payload.videoStreams || []).map((s) => ({ ...s, muxed: s.videoOnly === false })),
       ...(payload.audioStreams || []),
-    ]);
+    ], maxShortSide);
     if (streams) {
       return {
         ...streams,
@@ -139,7 +166,7 @@ function pickFromPipedOrInvidious(payload) {
   const streams = pickFallbackStreams([
     ...(payload.formatStreams || []).map((s) => ({ ...s, muxed: true })),
     ...(payload.adaptiveFormats || []),
-  ]);
+  ], maxShortSide);
   if (!streams) return null;
   return {
     ...streams,
@@ -190,7 +217,7 @@ async function innertubePlayer(videoId, client, signal) {
   return res.json();
 }
 
-async function tryInnertube(videoId, skip, attempted, signal) {
+async function tryInnertube(videoId, skip, attempted, signal, maxShortSide) {
   for (const client of INNERTUBE_CLIENTS) {
     if (signal.aborted) return null;
     if (attempted.has(client.name)) continue;
@@ -202,7 +229,7 @@ async function tryInnertube(videoId, skip, attempted, signal) {
       const streams = pickFallbackStreams([
         ...(j.streamingData?.formats || []).map((format) => ({ ...format, muxed: true })),
         ...(j.streamingData?.adaptiveFormats || []),
-      ]);
+      ], maxShortSide);
       if (streams && !skip.has(streams.directUrl) && status === 'OK' && j.videoDetails?.isLive !== true) {
         const title =
           j.videoDetails?.title ||
@@ -227,7 +254,7 @@ async function tryInnertube(videoId, skip, attempted, signal) {
   return null;
 }
 
-async function tryFrontends(videoId, skip, attempted, signal) {
+async function tryFrontends(videoId, skip, attempted, signal, maxShortSide) {
   for (const build of FRONTEND_APIS) {
     if (signal.aborted) return null;
     const url = build(videoId);
@@ -244,7 +271,7 @@ async function tryFrontends(videoId, skip, attempted, signal) {
       const payload = JSON.parse(text);
       if (payload.error || payload.livestream === true || payload.liveNow === true ||
           (payload.videoId && payload.videoId !== videoId)) continue;
-      const picked = pickFromPipedOrInvidious(payload);
+      const picked = pickFromPipedOrInvidious(payload, maxShortSide);
       if (picked && !skip.has(picked.directUrl)) {
         return {
           ...picked,
@@ -285,6 +312,13 @@ const provider = {
   },
   formatSelector() {
     return BEST_VIDEO_WITH_AUDIO;
+  },
+  /** yt-dlp -S for the delivery budget; attachments also prefer ≤30 fps. */
+  formatSort(budget = {}) {
+    const cap = sourceResolutionCap(budget);
+    return budget.hostedDelivery
+      ? `res:${cap},vcodec:avc,acodec:m4a`
+      : `res:${cap},fps:30,vcodec:avc,acodec:m4a`;
   },
   /**
    * Normalize watch / shorts / youtu.be / share URLs to a clean watch URL.
@@ -373,6 +407,7 @@ const provider = {
     const skip = ctx.skipUrls instanceof Set ? ctx.skipUrls : new Set(ctx.skipUrls || []);
     const attempted = ctx.attemptedSources || new Set();
     const signal = ctx.signal || AbortSignal.timeout(25000);
+    const maxShortSide = ctx.sourceBudget ? sourceResolutionCap(ctx.sourceBudget) : Infinity;
 
     const take = (candidate) => {
       if (!candidate || !candidate.directUrl) return null;
@@ -387,9 +422,9 @@ const provider = {
     }
 
     const innertubeSignal = AbortSignal.any([signal, AbortSignal.timeout(9000)]);
-    const fromInnertube = await tryInnertube(videoId, skip, attempted, innertubeSignal);
+    const fromInnertube = await tryInnertube(videoId, skip, attempted, innertubeSignal, maxShortSide);
     if (fromInnertube) return fromInnertube;
-    const fromFrontend = await tryFrontends(videoId, skip, attempted, signal);
+    const fromFrontend = await tryFrontends(videoId, skip, attempted, signal, maxShortSide);
     if (fromFrontend) return fromFrontend;
 
     throw new Error(
@@ -403,5 +438,6 @@ module.exports.matchesHost = (host) => matchesHost(provider, host);
 module.exports._test = {
   extractVideoId,
   pickFallbackStreams,
+  sourceResolutionCap,
   OFFICIAL_CDN_BY_ID,
 };

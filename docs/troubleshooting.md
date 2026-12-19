@@ -13,7 +13,10 @@
 | Spotify ~30 s | Preview rechazado a propósito; buscar MV de duración ≈ track |
 | Spoiler no tapa | Debe ser `attachment.setSpoiler(true)`, no `{ spoiler: true }` en el ctor |
 | Barra «En cola» | Normal: otro `/video` activo |
-| Un vídeo tarda demasiado | Comparar `[video] timing` para localizar la etapa y `[compress] pass` para ver cuánto duró cada pasada. |
+| Un vídeo tarda demasiado | El campo `tiempos` de su línea `[audit]` indica la etapa. `[compress] pass` muestra el preset, `elapsedMs`, `budgetMs` y `projectedMs` de cada pasada. |
+| «El vídeo es demasiado pesado para comprimirlo a tiempo…» (`ENCODE_TOO_SLOW`) | La fuente no se puede recodificar en el VPS dentro del presupuesto, ni con `ultrafast`. Mira `fuente` y `seleccion` en `[audit]`: si es 4K/AV1, el provider debe pedir una variante menor con `formatSort(budget)`. Ver [Límite de tiempo de FFmpeg](architecture.md#límite-de-tiempo-de-ffmpeg). |
+| `[compress] pass … status=timeout` | Una pasada llegó a su tope sin que el control de ritmo la cortara antes, por ejemplo por una carga externa en el VPS. Se trata igual que una pasada lenta: un rescate rápido o `ENCODE_TOO_SLOW`, nunca presets más lentos. Revisa `top` y el campo `tiempos`. |
+| Localizar un fallo de un usuario | `grep '\[audit\].* usuario=<nombre> ' ~/.pm2/logs/dc-downloader-out.log`, y después `grep 'req=<req>' ~/.pm2/logs/dc-downloader-*.log` para ver el job completo y la causa. |
 | Comandos duplicados o viejos | `npm run register` / reinicio PM2 (no registrar globales) |
 | Adjunto > límite Discord | `MAX_FILE_SIZE_MB` no debe superar el límite real del servidor |
 | «El adjunto de Discord no es válido» en `/programar` | Revisa `[upload]` en los logs de `dc-downloader`. El bot admite las rutas de adjuntos normales y temporales de la CDN de Discord. |

@@ -72,7 +72,7 @@ async function fetchAttachment(attachment, output, { kind, traceId }) {
   }
 }
 
-async function prepareUploadedMedia(attachment, config, { kind, sizeLimit, traceId, onProgress }) {
+async function prepareUploadedMedia(attachment, config, { kind, sizeLimit, traceId, onProgress, report }) {
   validateUploadSize(attachment, config, kind, sizeLimit);
   await fs.mkdir(config.tempDir, { recursive: true });
   scheduleTempCleanup(config);
@@ -103,8 +103,9 @@ async function prepareUploadedMedia(attachment, config, { kind, sizeLimit, trace
     const compressed = await compressToLimit(
       input, path.join(jobDir, 'attachment.mp4'), attachmentLimit(config, sizeLimit),
       (percent) => onProgress(30 + percent * 0.65, 'compress'),
-      { qualityMode: 'auto', traceId }
+      { qualityMode: 'auto', traceId, report }
     );
+    if (report) report.delivery = 'attachment';
     await fs.rm(input);
     return { filePath: compressed.outputPath, delivery: 'attachment', cleanup };
   } catch (err) {

@@ -5,7 +5,14 @@ const { execFileSync } = require('child_process');
 const { getConfig } = require('../config');
 const { resolveProviderByUrl, resolveProviderById } = require('../providers');
 const { BEST_VIDEO_WITH_AUDIO } = require('../providers/formats');
-const { run, compressToLimit, prepareForHostedDelivery, probeDuration, normalizeQualityMode } = require('./compressor');
+const {
+  run,
+  compressToLimit,
+  prepareForHostedDelivery,
+  probeDuration,
+  normalizeQualityMode,
+  HOSTED_PLAYABLE_BYTES,
+} = require('./compressor');
 const { scheduleTempCleanup } = require('./tempCleanup');
 const {
   isR2Configured,
@@ -80,6 +87,25 @@ function providerFormatSelector(provider) {
     return provider.formatSelector();
   }
   return BEST_VIDEO_WITH_AUDIO;
+}
+
+const DEFAULT_FORMAT_SORT = 'res,vcodec:avc,acodec:m4a';
+
+function providerFormatSort(provider, sourceBudget) {
+  if (provider && typeof provider.formatSort === 'function') {
+    return provider.formatSort(sourceBudget || {}) || DEFAULT_FORMAT_SORT;
+  }
+  return DEFAULT_FORMAT_SORT;
+}
+
+/** What the delivery can carry; providers use it to pick a source rendition. */
+function sourceBudgetFor(config, r2Ready, durationSeconds) {
+  const hostedDelivery = Boolean(r2Ready && durationSeconds > config.r2LongVideoSeconds);
+  return {
+    durationSeconds: Number(durationSeconds) > 0 ? Number(durationSeconds) : null,
+    targetBytes: hostedDelivery ? HOSTED_PLAYABLE_BYTES : config.maxFileSizeBytes,
+    hostedDelivery,
+  };
 }
 
 function normalizeUrl(url, provider) {
@@ -235,7 +261,7 @@ async function downloadRaw(
       '-f',
       profile?.format || providerFormatSelector(provider),
       '-S',
-      'res,vcodec:avc,acodec:m4a',
+      downloadOptions.formatSort || DEFAULT_FORMAT_SORT,
       '--merge-output-format',
       'mp4/mkv'
     );
@@ -534,6 +560,7 @@ async function downloadViaFallbackCandidates({
   durationCap,
   knownDuration,
   platform,
+  sourceBudget,
 }) {
   const recovery = provider.ytdlpRecovery;
   const attemptedSources = new Set();
@@ -543,7 +570,9 @@ async function downloadViaFallbackCandidates({
     let fb;
     try {
       const signal = recovery && AbortSignal.timeout(recovery.fallbackLookupMs);
-      fb = await resolveFallbackMedia(provider, resolvedUrl, { skipUrls: tried, attemptedSources, signal });
+      fb = await resolveFallbackMedia(provider, resolvedUrl, {
+        skipUrls: tried, attemptedSources, signal, sourceBudget,
+      });
     } catch (err) {
       lastErr = err;
       break;
@@ -627,6 +656,7 @@ async function runYtdlpVideoPipeline({
   jobDir,
   jobId,
   onProgress,
+  report = {},
 }) {
   const recovery = provider.ytdlpRecovery;
   const durationCap = config.maxDurationSeconds;
@@ -656,16 +686,22 @@ async function runYtdlpVideoPipeline({
         }
         preDuration = assertDuration(candidate, durationCap, recovery?.requireDuration);
         meta = candidate;
-        if (preDuration != null) console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
+        if (preDuration != null) {
+          report.durationSeconds = preDuration;
+          console.log(`[${platform}] duration OK pre-download: ${preDuration}s`);
+        }
       }
 
       await startDownload();
       stage = 'download';
-      const hostedDelivery = r2Ready && preDuration > config.r2LongVideoSeconds;
+      const sourceBudget = sourceBudgetFor(config, r2Ready, preDuration);
+      const { hostedDelivery } = sourceBudget;
+      const formatSort = providerFormatSort(provider, sourceBudget);
+      report.formatSort = formatSort;
       if (recovery && !hostedDelivery && !downloadDeadline) downloadDeadline = Date.now() + 300000;
       const timeLeft = downloadDeadline == null ? undefined : downloadDeadline - Date.now();
       if (timeLeft != null && timeLeft <= 0) break;
-      console.log(`[${platform}] downloading (${profile.name})...`);
+      console.log(`[${platform}] downloading (${profile.name}) sort=${formatSort}...`);
       await downloadRaw(
         resolvedUrl,
         provider,
@@ -673,7 +709,12 @@ async function runYtdlpVideoPipeline({
         config,
         (pct) => onProgress(mapRange(pct, 8, 72), 'download'),
         preDuration,
-        { ...attemptOptions, hostedDelivery, timeoutMs: index > 0 ? Math.min(timeLeft ?? Infinity, 120000) : timeLeft }
+        {
+          ...attemptOptions,
+          hostedDelivery,
+          formatSort,
+          timeoutMs: index > 0 ? Math.min(timeLeft ?? Infinity, 120000) : timeLeft,
+        }
       );
       const rawPath = findDownloadedFile(jobDir, prefix);
       const probedDuration = recovery?.requireAudio ? await probeDuration(rawPath, { requireAudio: true }) : null;
@@ -690,6 +731,7 @@ async function runYtdlpVideoPipeline({
   try {
     got = await downloadViaFallbackCandidates({
       provider, resolvedUrl, jobDir, jobId, onProgress, durationCap, knownDuration: preDuration, platform,
+      sourceBudget: sourceBudgetFor(config, r2Ready, preDuration),
     });
   } catch (err) {
     if (!recovery || err.code === 'MAX_DURATION') throw err;
@@ -793,10 +835,12 @@ async function resolvePostCaption(provider, url, meta, includeDescription) {
  *   playlistItem?: number,
  *   mediaKind?: 'video'|'photo',
  *   includeDescription?: boolean,
- * }} [options]
+ *   report?: object,
+ * }} [options] report receives duration, source, output and encode facts for the audit log.
  */
 async function downloadAndPrepare(url, options = {}) {
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : async () => {};
+  const report = options.report || {};
   const config = getConfig();
   let provider = resolveProviderByUrl(url);
   if (!provider) {
@@ -852,6 +896,10 @@ async function downloadAndPrepare(url, options = {}) {
           provider = {
             ...provider,
             formatSelector: formatDonor.formatSelector.bind(formatDonor),
+            formatSort:
+              typeof formatDonor.formatSort === 'function'
+                ? formatDonor.formatSort.bind(formatDonor)
+                : provider.formatSort,
             extraArgs:
               typeof formatDonor.extraArgs === 'function'
                 ? formatDonor.extraArgs.bind(formatDonor)
@@ -864,6 +912,7 @@ async function downloadAndPrepare(url, options = {}) {
           };
         }
       }
+      report.sourceUrl = resolvedUrl;
       console.log(`[${platform}] resolved source → ${resolvedUrl}`);
     }
 
@@ -910,6 +959,7 @@ async function downloadAndPrepare(url, options = {}) {
         jobDir,
         jobId,
         onProgress,
+        report,
       });
     }
     const { meta, rawPath, probedDuration, fallbackAnalysis = {} } = pipeline;
@@ -927,6 +977,8 @@ async function downloadAndPrepare(url, options = {}) {
         );
       }
       await onProgress(95, 'compress');
+      report.delivery = 'attachment';
+      report.output = { sizeBytes };
       return {
         filePath: rawPath,
         title: meta.title || meta.id || 'foto',
@@ -973,7 +1025,7 @@ async function downloadAndPrepare(url, options = {}) {
           path.join(jobDir, `${jobId}-out.mp4`),
           config.maxFileSizeBytes,
           (ratio) => onProgress(mapRange(ratio, 72, 95), 'compress'),
-          { qualityMode, traceId: options.traceId }
+          { qualityMode, traceId: options.traceId, report }
         );
         await onProgress(95, 'compress');
       } catch (err) {
@@ -986,9 +1038,10 @@ async function downloadAndPrepare(url, options = {}) {
       const hostedPath = path.join(jobDir, `${jobId}-hosted.mp4`);
       await onProgress(72, 'compress');
       console.log(`[${platform}] preparing R2 delivery (${probed.toFixed(1)}s, max quality)...`);
+      report.delivery = 'r2';
       const prepared = await prepareForHostedDelivery(rawPath, hostedPath, (ratio) => {
         onProgress(mapRange(ratio, 72, 88), 'compress');
-      });
+      }, { report });
       if (prepared.skipped) {
         console.log(`[${platform}] already Discord-safe — uploading without re-encode`);
       }
@@ -1027,6 +1080,7 @@ async function downloadAndPrepare(url, options = {}) {
       };
     }
 
+    report.delivery = 'attachment';
     return {
       filePath: compressed.outputPath,
       publicUrl: null,
@@ -1053,6 +1107,8 @@ module.exports = {
   fetchMetadata,
   listMediaChoices,
   providerFormatSelector,
+  providerFormatSort,
+  sourceBudgetFor,
   parseDumpJson,
   normalizeUrl,
 };

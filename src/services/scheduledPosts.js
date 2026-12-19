@@ -2,7 +2,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isGuildAllowed } = require('../config');
 const { resolveGifLink } = require('../providers/gifLinks');
+const { emitAudit } = require('../utils/audit');
 const { isBotUnavailable } = require('../utils/botAvailability');
+const { formatTimestamp, withRequestContext } = require('../utils/logger');
 const { authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
 const { CREDIT, gifImageUrl } = require('./gifCatalog');
 const { buildObjectKey, uploadFile } = require('./r2Storage');
@@ -23,6 +25,25 @@ async function writeJob(directory, job) {
   await fs.writeFile(pending, JSON.stringify(job), { encoding: 'utf8', mode: 0o600, flush: true });
   await fs.rename(pending, path.join(directory, 'post.json'));
   await syncDirectory(directory);
+}
+
+/** Who asked for the post and what it carries, for `[audit] programado.*` lines. */
+function jobAuditFields(job) {
+  const attachments = job.attachments ?? (job.media ? [job.media] : []);
+  return {
+    req: job.id,
+    usuario: job.requestedBy?.username,
+    usuario_id: job.requestedBy?.id,
+    nombre: job.author?.name,
+    servidor_id: job.guildId,
+    canal_id: job.channelId,
+    programado_para: formatTimestamp(new Date(job.dueAt)),
+    contenido: [
+      job.text ? 'texto' : null,
+      ...attachments.map((media) => (media.delivery === 'r2' ? 'video-r2' : path.extname(media.name).slice(1))),
+      job.gifUrl || job.gifEmoji ? 'gif' : null,
+    ].filter(Boolean).join(',') || 'vacío',
+  };
 }
 
 async function removeSent(directory) {
@@ -129,19 +150,34 @@ function createScheduledPosts(client, config, { now = Date.now, upload = uploadF
       if (!timer || isBotUnavailable() || !client.isReady()) break;
       const jobDir = path.join(directory, job.id);
       const sentDir = path.join(directory, `sent-${job.id}`);
+      const context = { req: job.id, user: job.requestedBy?.username };
       try {
-        await send(job, jobDir);
+        await withRequestContext(context, () => send(job, jobDir));
         await fs.rename(jobDir, sentDir);
       } catch (err) {
         job.attempts += 1;
         job.retryAt = now() + Math.min(900000, 15000 * 2 ** Math.min(job.attempts - 1, 6));
         await writeJob(jobDir, job);
         console.warn(`[schedule] retry job=${job.id} attempt=${job.attempts} reason=${err.code || err.name}`);
+        emitAudit('WARN', 'programado.reintento', {
+          ...jobAuditFields(job),
+          intento: job.attempts,
+          reintento: formatTimestamp(new Date(job.retryAt)),
+          error_codigo: err.code || err.name,
+          error: err.message,
+        });
         continue;
       }
       await syncDirectory(directory);
       await removeSent(sentDir);
-      console.log(`[schedule] sent job=${job.id} lateMs=${Math.max(0, now() - job.dueAt)}`);
+      const lateMs = Math.max(0, now() - job.dueAt);
+      console.log(`[schedule] sent job=${job.id} lateMs=${lateMs}`);
+      emitAudit('INFO', 'programado.publicado', {
+        ...jobAuditFields(job),
+        retraso: `${(lateMs / 1000).toFixed(1)}s`,
+        intentos: job.attempts + 1,
+        estado: 'ok',
+      });
     }
   }
 

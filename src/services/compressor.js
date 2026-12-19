@@ -5,17 +5,25 @@ const { randomUUID } = require('node:crypto');
 const { YT_DLP_BIN, resolveBin } = require('../utils/bins');
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+// Discord unfurls ~100–350 MB external MP4s reliably; R2 sources under this skip re-encoding.
+const HOSTED_PLAYABLE_BYTES = 350 * 1024 * 1024;
 
 function isYtDlpCommand(command) {
   return command === 'yt-dlp' || /(^|[\\/])yt-dlp(\.exe)?$/i.test(String(command));
 }
 
+/**
+ * Spawn a binary and collect its output.
+ * `signal` aborts the process; the promise rejects with `signal.reason`.
+ * A timeout rejects with code ETIMEDOUT.
+ */
 function run(command, args, options = {}) {
   const {
     onStdout,
     onStderr,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     rollingBuffer = false,
+    signal,
     ...spawnOptions
   } = options;
 
@@ -23,6 +31,10 @@ function run(command, args, options = {}) {
   const ownProcessGroup = process.platform !== 'win32' && isYtDlpCommand(command);
 
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
     const child = spawn(resolvedCommand, args, {
       windowsHide: true,
       detached: ownProcessGroup,
@@ -34,6 +46,7 @@ function run(command, args, options = {}) {
     let settled = false;
     let timer = null;
     let timeoutError = null;
+    let abortError = null;
 
     const append = (current, text) => {
       const next = current + text;
@@ -41,22 +54,36 @@ function run(command, args, options = {}) {
       return next.slice(-80000);
     };
 
+    const kill = () => {
+      try {
+        if (ownProcessGroup && child.pid) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch {
+        // The process may already be closing.
+      }
+    };
+
+    const onAbort = () => {
+      abortError = signal.reason instanceof Error ? signal.reason : new Error('Proceso cancelado.');
+      kill();
+    };
+
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       fn(value);
     };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
         timeoutError = new Error(`${resolvedCommand} exceeded timeout (${Math.round(timeoutMs / 1000)}s)`);
-        try {
-          if (ownProcessGroup && child.pid) process.kill(-child.pid, 'SIGKILL');
-          else child.kill('SIGKILL');
-        } catch {
-          // The process may already be closing.
-        }
+        timeoutError.code = 'ETIMEDOUT';
+        timeoutError.timeoutMs = timeoutMs;
+        kill();
       }, timeoutMs);
     }
 
@@ -80,6 +107,10 @@ function run(command, args, options = {}) {
     });
 
     child.on('close', (code) => {
+      if (abortError) {
+        finish(reject, abortError);
+        return;
+      }
       if (timeoutError) {
         finish(reject, timeoutError);
         return;
@@ -108,7 +139,7 @@ async function probeVideo(filePath) {
       '-v',
       'error',
       '-show_entries',
-      'format=duration,format_name:stream=codec_type,codec_name,pix_fmt,sample_aspect_ratio,width,height:stream_disposition=attached_pic:stream_side_data=rotation',
+      'format=duration,format_name,bit_rate:stream=codec_type,codec_name,pix_fmt,sample_aspect_ratio,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation',
       '-of',
       'json',
       filePath,
@@ -142,6 +173,27 @@ async function probeVideo(filePath) {
     width: transpose ? video.height : video.width,
     height: transpose ? video.width : video.height,
     pixelAspect: transpose ? 1 / pixelAspect : pixelAspect,
+    codec: video.codec_name,
+    fps: parseFrameRate(video.avg_frame_rate) || parseFrameRate(video.r_frame_rate),
+    bitRate: Number(format.bit_rate) || null,
+  };
+}
+
+function parseFrameRate(value) {
+  const [num, den = 1] = String(value || '').split('/').map(Number);
+  const fps = num / den;
+  return Number.isFinite(fps) && fps > 0 ? fps : null;
+}
+
+/** Facts about a media file for the audit log. */
+function streamSummary(probe, sizeBytes) {
+  return {
+    width: probe.width,
+    height: probe.height,
+    codec: probe.codec,
+    fps: probe.fps,
+    bitRate: probe.bitRate,
+    sizeBytes,
   };
 }
 
@@ -248,6 +300,68 @@ function makeProgressHandler(duration, onProgress, passIndex, passCount, details
   };
 }
 
+/** Rough x264 throughput relative to veryfast, used to pick a rescue preset. */
+const PRESET_SPEED = { ultrafast: 2, superfast: 1.4, veryfast: 1, faster: 0.75, fast: 0.6, medium: 0.45, slow: 0.3 };
+const RESCUE_PRESETS = ['superfast', 'ultrafast'];
+const RESCUE_X264 = { superfast: 'aq-mode=3', ultrafast: '' };
+const RESCUE_MARGIN = 0.85;
+const SLOW_ENCODE_CODES = new Set(['ENCODE_TOO_SLOW', 'ETIMEDOUT']);
+
+function slowEncodeError(projectedMs, budgetMs) {
+  const estimate = projectedMs > 0 ? `≈${Math.round(projectedMs / 1000)} s estimados; ` : '';
+  const error = new Error(
+    `El vídeo es demasiado pesado para comprimirlo a tiempo en este servidor (${estimate}máximo ${Math.round(budgetMs / 1000)} s por pasada).`
+  );
+  error.code = 'ENCODE_TOO_SLOW';
+  error.projectedMs = projectedMs;
+  error.budgetMs = budgetMs;
+  return error;
+}
+
+/** x264 runs the first pass of a two-pass encode with fast settings. */
+function passSpeed(preset, twoPass, pass) {
+  return twoPass && pass === 1 ? PRESET_SPEED.faster : PRESET_SPEED[preset] || 1;
+}
+
+/**
+ * Best-quality preset fast enough to finish a pass projected at projectedMs within
+ * budgetMs (with margin), or null when even the fastest preset cannot make it.
+ */
+function rescuePresetFor(currentSpeed, projectedMs, budgetMs) {
+  if (!(projectedMs > 0) || !(budgetMs > 0)) return null;
+  const required = (currentSpeed * projectedMs) / (budgetMs * RESCUE_MARGIN);
+  return RESCUE_PRESETS.find((preset) => PRESET_SPEED[preset] > currentSpeed && PRESET_SPEED[preset] >= required) || null;
+}
+
+/**
+ * Watch FFmpeg -progress output and abort the pass as soon as its projected
+ * duration exceeds the budget, instead of holding the queue until the timeout.
+ */
+function createPaceGuard(durationSeconds, budgetMs, options = {}) {
+  const { now = () => performance.now(), warmupMs = Math.max(10000, budgetMs * 0.08) } = options;
+  const controller = new AbortController();
+  const started = now();
+  let buffer = '';
+  let fraction = 0;
+  const projection = () => (fraction > 0 ? (now() - started) / fraction : null);
+  return {
+    signal: controller.signal,
+    projection,
+    onStdout(text) {
+      buffer += text;
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const percent = parseFfmpegProgress(`${line}\n`, durationSeconds);
+        if (percent != null && percent < 100) fraction = Math.max(fraction, percent / 100);
+      }
+      if (controller.signal.aborted || fraction < 0.02 || now() - started < warmupMs) return;
+      const projectedMs = projection();
+      if (projectedMs > budgetMs) controller.abort(slowEncodeError(projectedMs, budgetMs));
+    },
+  };
+}
+
 const QUALITY_MODES = new Set(['rapida', 'auto', 'alta']);
 
 function normalizeQualityMode(mode) {
@@ -338,23 +452,30 @@ function attachmentSizeError(maxBytes, size) {
 /**
  * Compress under maxBytes.
  * qualityMode: rapida | auto | alta (default auto).
+ * options.report (object) receives source/output/encode facts for the audit log.
  */
 async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, options = {}) {
   const qualityMode = normalizeQualityMode(options.qualityMode);
   const trace = options.traceId ? ` request=${options.traceId}` : '';
+  const report = options.report || {};
   const source = await probeVideo(inputPath);
   const { duration, safeToCopy, hasAudio } = source;
   const inputSize = fs.statSync(inputPath).size;
   const geometry = geometryForEncode(source);
+  report.durationSeconds = duration;
+  report.source = streamSummary(source, inputSize);
   let oversizedError;
 
   if (safeToCopy && inputSize <= maxBytes) {
     if (typeof onProgress === 'function') onProgress(15, { attempt: 1, attempts: 1 });
+    const start = performance.now();
     try {
       const sizeBytes = await remuxVideo(inputPath, outputPath);
       await assertOutputGeometry(outputPath, source);
       if (sizeBytes <= maxBytes) {
         if (typeof onProgress === 'function') onProgress(100, { attempt: 1, attempts: 1 });
+        report.encode = { mode: 'copy', elapsedMs: performance.now() - start };
+        report.output = { ...report.source, sizeBytes, bitRate: null };
         return { outputPath, sizeBytes, durationSeconds: duration };
       }
       oversizedError = attachmentSizeError(maxBytes, sizeBytes);
@@ -379,9 +500,11 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
   const inputArgs = ['-y', '-threads', '0', '-i', inputPath];
   const progressArgs = ['-progress', 'pipe:1', '-nostats'];
   const audioArgs = ['-c:a', 'aac', '-b:a', `${audioBitrateKbps}k`, '-ac', '2', '-ar', '44100'];
-  const totalPasses = attempts.reduce((total, attempt) => total + (attempt.twoPass ? 2 : 1), 0);
+  let totalPasses = attempts.reduce((total, attempt) => total + (attempt.twoPass ? 2 : 1), 0);
   let passIndex = 0;
   let lastError = null;
+  let rescue = null;
+  let encodeMs = 0;
   const timeoutFactor = qualityMode === 'rapida' ? 900 : qualityMode === 'auto' ? 1400 : 2000;
   // A three-second VBV buffer can spend the entire byte budget on a short clip.
   const bufferSeconds = Math.min(3, Math.max(0.25, duration / 4));
@@ -398,6 +521,17 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
     const progressDetails = { attempt: i + 1, attempts: attempts.length };
     const passStartIndex = passIndex;
     passIndex += passCount;
+    report.encode = {
+      mode: 'encode',
+      preset: attempt.preset,
+      attempt: i + 1,
+      attempts: attempts.length,
+      passes: passCount,
+      videoKbps: attempt.videoBitrateKbps,
+      audioKbps: audioBitrateKbps,
+      rescue: attempt.rescue ? attempt.preset : null,
+      elapsedMs: encodeMs,
+    };
     const commonVideo = [
       ...geometry.filterArgs,
       '-c:v',
@@ -420,26 +554,44 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       '30',
       '-sc_threshold',
       '40',
-      '-x264-params',
-      attempt.x264,
+      ...(attempt.x264 ? ['-x264-params', attempt.x264] : []),
     ];
 
     const encodePass = async (pass, args) => {
       const start = performance.now();
-      let completed = false;
+      const guard = createPaceGuard(duration, attemptTimeoutMs);
+      const progress = makeProgressHandler(duration, onProgress, passStartIndex + pass - 1, totalPasses, {
+        ...progressDetails, pass, passCount,
+      });
+      let status = 'failed';
+      let projectedMs = null;
       try {
         await run('ffmpeg', [...inputArgs, ...args], {
           timeoutMs: attemptTimeoutMs,
           rollingBuffer: true,
-          onStdout: makeProgressHandler(duration, onProgress, passStartIndex + pass - 1, totalPasses, {
-            ...progressDetails, pass, passCount,
-          }),
+          signal: guard.signal,
+          onStdout: (text) => {
+            guard.onStdout(text);
+            progress(text);
+          },
         });
-        completed = true;
+        status = 'ok';
+      } catch (err) {
+        if (SLOW_ENCODE_CODES.has(err.code)) {
+          status = err.code === 'ETIMEDOUT' ? 'timeout' : 'too_slow';
+          projectedMs = err.projectedMs ?? guard.projection();
+          err.projectedMs = projectedMs;
+          err.passSpeed = passSpeed(attempt.preset, attempt.twoPass, pass);
+        }
+        throw err;
       } finally {
+        const elapsedMs = performance.now() - start;
+        encodeMs += elapsedMs;
+        report.encode.elapsedMs = encodeMs;
         console.log(
           `[compress] pass${trace} quality=${qualityMode} attempt=${i + 1} pass=${pass}/${passCount} ` +
-          `preset=${attempt.preset} elapsedMs=${Math.round(performance.now() - start)} status=${completed ? 'ok' : 'failed'}`
+          `preset=${attempt.preset} elapsedMs=${Math.round(elapsedMs)} budgetMs=${attemptTimeoutMs}` +
+          `${projectedMs ? ` projectedMs=${Math.round(projectedMs)}` : ''} status=${status}`
         );
       }
     };
@@ -473,6 +625,7 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
 
       const size = fs.statSync(outputPath).size;
       await assertOutputGeometry(outputPath, geometry);
+      report.output = { ...streamSummary({ ...source, ...geometry, codec: 'h264' }, size), bitRate: null };
       if (size <= maxBytes) {
         if (typeof onProgress === 'function') {
           onProgress(100, progressDetails);
@@ -487,6 +640,24 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
       oversizedError = attachmentSizeError(maxBytes, size);
     } catch (err) {
       lastError = err;
+      if (!SLOW_ENCODE_CODES.has(err.code)) continue;
+      // Slower presets would only burn more queue time. Try one faster preset if the
+      // measured pace says it can finish in time; otherwise fail now.
+      const preset = rescue ? null : rescuePresetFor(err.passSpeed, err.projectedMs, attemptTimeoutMs);
+      console.warn(
+        `[compress] too slow${trace} attempt=${i + 1} preset=${attempt.preset} ` +
+        `projectedMs=${Math.round(err.projectedMs || 0)} budgetMs=${attemptTimeoutMs} rescue=${preset || 'none'}`
+      );
+      if (!preset) throw slowEncodeError(err.projectedMs, attemptTimeoutMs);
+      rescue = preset;
+      attempts.splice(i + 1, attempts.length, {
+        videoBitrateKbps: Math.max(1, Math.floor(attempt.videoBitrateKbps * (oversizedError ? 0.85 : 1))),
+        preset,
+        twoPass: false,
+        x264: RESCUE_X264[preset],
+        rescue: true,
+      });
+      totalPasses = passIndex + 1;
     } finally {
       if (attempt.twoPass) {
         for (const suffix of ['-0.log', '-0.log.mbtree', '.log', '.log.mbtree']) {
@@ -506,19 +677,23 @@ async function compressToLimit(inputPath, outputPath, maxBytes, onProgress, opti
  * - Safe streams under the cap → keep the source quality in MP4
  * - Larger → encode at the source dimensions with a smaller bitrate
  */
-async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
+async function prepareForHostedDelivery(inputPath, outputPath, onProgress, options = {}) {
+  const report = options.report || {};
   const source = await probeVideo(inputPath);
   const { duration, safeToCopy, isMp4 } = source;
   const inputSize = fs.statSync(inputPath).size;
-  // Discord unfurls ~100–350 MB external MP4s reliably; skip slow re-encode when possible.
-  const DISCORD_PLAYABLE_BYTES = 350 * 1024 * 1024;
+  report.durationSeconds = duration;
+  report.source = streamSummary(source, inputSize);
 
-  if (safeToCopy && inputSize <= DISCORD_PLAYABLE_BYTES) {
+  if (safeToCopy && inputSize <= HOSTED_PLAYABLE_BYTES) {
+    const start = performance.now();
     try {
       const sizeBytes = isMp4 ? inputSize : await remuxVideo(inputPath, outputPath);
-      if (sizeBytes <= DISCORD_PLAYABLE_BYTES) {
+      if (sizeBytes <= HOSTED_PLAYABLE_BYTES) {
         if (!isMp4) await assertOutputGeometry(outputPath, source);
         if (typeof onProgress === 'function') onProgress(100);
+        report.encode = { mode: 'copy', elapsedMs: performance.now() - start };
+        report.output = { ...report.source, sizeBytes, bitRate: null };
         return {
           outputPath: isMp4 ? inputPath : outputPath,
           sizeBytes,
@@ -540,62 +715,81 @@ async function prepareForHostedDelivery(inputPath, outputPath, onProgress) {
   const geometry = geometryForEncode(source);
 
   const timeoutMs = Math.min(25 * 60 * 1000, Math.max(120000, Math.ceil(dur * 1200)));
+  const guard = createPaceGuard(dur, timeoutMs);
+  const progress = makeProgressHandler(duration, (pct) => {
+    if (typeof onProgress === 'function') onProgress(pct);
+  }, 0, 1);
+  const ffmpegArgs = [
+    '-y',
+    '-threads',
+    '0',
+    '-i',
+    inputPath,
+    ...MAP_VIDEO_AND_AUDIO,
+    ...geometry.filterArgs,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-b:v',
+    `${videoKbps}k`,
+    '-maxrate',
+    `${Math.floor(videoKbps * 1.25)}k`,
+    '-bufsize',
+    `${Math.floor(videoKbps * 2)}k`,
+    '-profile:v',
+    'main',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    `${audioKbps}k`,
+    '-ac',
+    '2',
+    '-ar',
+    '44100',
+    '-movflags',
+    '+faststart',
+    '-progress',
+    'pipe:1',
+    '-nostats',
+    outputPath,
+  ];
+  report.encode = { mode: 'hosted', preset: 'ultrafast', passes: 1, videoKbps, audioKbps, elapsedMs: 0 };
   if (typeof onProgress === 'function') onProgress(5);
-  await run(
-    'ffmpeg',
-    [
-      '-y',
-      '-threads',
-      '0',
-      '-i',
-      inputPath,
-      ...MAP_VIDEO_AND_AUDIO,
-      ...geometry.filterArgs,
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-b:v',
-      `${videoKbps}k`,
-      '-maxrate',
-      `${Math.floor(videoKbps * 1.25)}k`,
-      '-bufsize',
-      `${Math.floor(videoKbps * 2)}k`,
-      '-profile:v',
-      'main',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-b:a',
-      `${audioKbps}k`,
-      '-ac',
-      '2',
-      '-ar',
-      '44100',
-      '-movflags',
-      '+faststart',
-      '-progress',
-      'pipe:1',
-      '-nostats',
-      outputPath,
-    ],
-    {
+  const start = performance.now();
+  try {
+    await run('ffmpeg', ffmpegArgs, {
       timeoutMs,
       rollingBuffer: true,
-      onStdout: makeProgressHandler(duration, (pct) => {
-        if (typeof onProgress === 'function') onProgress(pct);
-      }, 0, 1),
-    }
-  );
+      signal: guard.signal,
+      onStdout: (text) => {
+        guard.onStdout(text);
+        progress(text);
+      },
+    });
+  } catch (err) {
+    if (err.code === 'ETIMEDOUT') throw slowEncodeError(guard.projection(), timeoutMs);
+    throw err;
+  } finally {
+    report.encode.elapsedMs = performance.now() - start;
+    const projectedMs = guard.projection();
+    console.log(
+      `[compress] hosted preset=ultrafast elapsedMs=${Math.round(report.encode.elapsedMs)} budgetMs=${timeoutMs}` +
+      `${projectedMs ? ` projectedMs=${Math.round(projectedMs)}` : ''}`
+    );
+  }
   if (typeof onProgress === 'function') onProgress(100);
   if (!fs.existsSync(outputPath)) {
     throw new Error('FFmpeg no generó el MP4 para R2.');
   }
   await assertOutputGeometry(outputPath, geometry);
+  const sizeBytes = fs.statSync(outputPath).size;
+  report.output = { ...streamSummary({ ...source, ...geometry, codec: 'h264' }, sizeBytes), bitRate: null };
   return {
     outputPath,
-    sizeBytes: fs.statSync(outputPath).size,
+    sizeBytes,
     durationSeconds: duration,
     remuxed: false,
     skipped: false,
@@ -609,6 +803,9 @@ module.exports = {
   run,
   parseFfmpegProgress,
   normalizeQualityMode,
+  createPaceGuard,
+  rescuePresetFor,
+  HOSTED_PLAYABLE_BYTES,
   QUALITY_MODES,
   YT_DLP_BIN,
 };

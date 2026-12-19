@@ -1,6 +1,10 @@
 require('dotenv').config();
 
-const { Client, Events, GatewayIntentBits, ActivityType } = require('discord.js');
+const { installConsoleFormatting, withRequestContext } = require('./utils/logger');
+
+installConsoleFormatting();
+
+const { Client, Events, GatewayIntentBits, ActivityType, MessageFlags } = require('discord.js');
 const { getConfig, isGuildAllowed, isGuildAllowlistEnabled } = require('./config');
 const { registerCommands, registerCommandsForGuild } = require('./register-commands');
 const { snapshot: queueSnapshot } = require('./services/jobQueue');
@@ -10,6 +14,7 @@ const {
   getOfflineMessage,
   markShuttingDown,
 } = require('./utils/botAvailability');
+const { auditInteraction } = require('./utils/audit');
 const commands = require('./commands');
 
 const DENIED_MSG =
@@ -17,7 +22,7 @@ const DENIED_MSG =
 
 async function replyUnavailable(interaction) {
   const content = getOfflineMessage();
-  const payload = { content, ephemeral: true };
+  const payload = { content, flags: MessageFlags.Ephemeral };
   if (interaction.deferred || interaction.replied) {
     await interaction.editReply({ content, embeds: [], components: [] }).catch(() => {});
   } else {
@@ -154,12 +159,14 @@ async function main() {
     if (!interaction.isChatInputCommand()) return;
 
     if (isBotUnavailable()) {
+      auditInteraction('WARN', 'comando.no_disponible', interaction, { estado: 'rechazado', motivo: 'bot_apagado' });
       await replyUnavailable(interaction);
       return;
     }
 
     if (!interaction.guildId || !isGuildAllowed(interaction.guildId, config)) {
-      const payload = { content: DENIED_MSG, ephemeral: true };
+      auditInteraction('WARN', 'comando.denegado', interaction, { estado: 'rechazado', motivo: 'servidor_no_permitido' });
+      const payload = { content: DENIED_MSG, flags: MessageFlags.Ephemeral };
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: DENIED_MSG, embeds: [] }).catch(() => {});
       } else {
@@ -171,19 +178,21 @@ async function main() {
     const command = commands[interaction.commandName];
     if (!command) return;
 
-    try {
-      await command.execute(interaction, { scheduledPosts });
-    } catch (err) {
-      console.error(`Error en /${interaction.commandName}:`, err);
-      const payload = {
-        content: 'Error interno al procesar el comando.',
-      };
-      if (interaction.deferred || interaction.replied) {
-        await interaction.editReply(payload).catch(() => {});
-      } else {
-        await interaction.reply({ ...payload, ephemeral: true }).catch(() => {});
+    await withRequestContext({ req: interaction.id, user: interaction.user?.username }, async () => {
+      try {
+        await command.execute(interaction, { scheduledPosts });
+      } catch (err) {
+        console.error(`Error en /${interaction.commandName}:`, err);
+        const payload = {
+          content: 'Error interno al procesar el comando.',
+        };
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply(payload).catch(() => {});
+        } else {
+          await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
       }
-    }
+    });
   });
 
   await client.login(config.token);

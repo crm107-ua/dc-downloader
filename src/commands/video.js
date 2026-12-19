@@ -12,6 +12,8 @@ const { enqueue } = require('../services/jobQueue');
 const { createProgressReporter } = require('../utils/progress');
 const { normalizeQualityMode } = require('../services/compressor');
 const { formatDownloadError } = require('../utils/downloadError');
+const { createJobAudit } = require('../utils/audit');
+const { formatTimestamp } = require('../utils/logger');
 const { requester, authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
 const { nextMadridTime, scheduleConfirmation } = require('../utils/scheduleTime');
 const {
@@ -145,6 +147,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
   const scheduledTime = interaction.options.getString('programar');
   const includeDescription = Boolean(interaction.options.getBoolean('descripcion'));
   const asSpoiler = Boolean(interaction.options.getBoolean('spoiler'));
+  const flags = { descripcion: includeDescription, spoiler: asSpoiler, programar: scheduledTime };
 
   let url;
   let dueAt;
@@ -152,24 +155,30 @@ async function execute(interaction, { scheduledPosts } = {}) {
     url = parseAllowedUrl(rawUrl);
     if (scheduledTime != null) dueAt = nextMadridTime(scheduledTime);
   } catch (err) {
-    await interaction.reply({ content: err.message, ephemeral: true });
+    createJobAudit({ command: 'video', interaction, url: rawUrl, flags }).reject('entrada_invalida', err.message);
+    await interaction.reply({ content: err.message, flags: MessageFlags.Ephemeral });
     return;
   }
 
   const provider = resolveProviderByUrl(url);
   const qualityMode = normalizeQualityMode('auto');
   const author = requester(interaction, url);
+  const audit = createJobAudit({ command: 'video', interaction, provider, url, flags });
+  audit.received({ calidad: qualityMode });
 
-  await interaction.deferReply(dueAt ? { flags: MessageFlags.Ephemeral } : undefined);
+  try {
+    await interaction.deferReply(dueAt ? { flags: MessageFlags.Ephemeral } : undefined);
+  } catch (err) {
+    audit.fail('fallido', err, 'Discord no aceptó la respuesta inicial (interacción caducada).');
+    return;
+  }
 
   let carouselPick = null;
   if (provider && provider.id === 'instagram' && !isInstagramMediaPost(url)) {
-    await interaction.editReply({
-      content:
-        'Ese enlace de Instagram no es un reel, post o carrusel. Pega el enlace del vídeo o la foto concreta.',
-      embeds: [],
-      components: [],
-    });
+    const content =
+      'Ese enlace de Instagram no es un reel, post o carrusel. Pega el enlace del vídeo o la foto concreta.';
+    audit.reject('instagram_no_es_post', content);
+    await interaction.editReply({ content, embeds: [], components: [] });
     return;
   }
 
@@ -184,8 +193,12 @@ async function execute(interaction, { scheduledPosts } = {}) {
       const choices = await listMediaChoices(url);
       if (choices && choices.isCarousel) {
         const pick = await promptCarouselChoice(interaction, choices);
-        if (pick === false) return;
+        if (pick === false) {
+          audit.reject('carrusel_sin_eleccion', 'No se eligió un elemento válido del carrusel.');
+          return;
+        }
         carouselPick = pick;
+        if (pick) audit.annotate({ carrusel: `${pick.playlistItem}:${pick.mediaKind}` });
       }
     } catch (err) {
       // Never abort /video here: Restricted / rate-limit / login walls are recovered
@@ -201,26 +214,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
     qualityMode,
   });
   const traceId = interaction.id;
-  const timings = {};
-  const timingStarted = performance.now();
-  let timedStage = 'queued';
-  let stageStarted = timingStarted;
-
-  const markStage = (stage) => {
-    if (timedStage === stage) return;
-    const now = performance.now();
-    timings[timedStage] = (timings[timedStage] || 0) + now - stageStarted;
-    timedStage = stage;
-    stageStarted = now;
-  };
-  const logTimings = (outcome) => {
-    markStage('finished');
-    const stages = Object.entries(timings).map(([stage, ms]) => `${stage}Ms=${Math.round(ms)}`);
-    console.log(
-      `[video] timing request=${traceId} platform=${provider?.id || 'unknown'} ` +
-      `quality=${qualityMode} status=${outcome} totalMs=${Math.round(stageStarted - timingStarted)} ${stages.join(' ')}`
-    );
-  };
+  let queueLogged = false;
 
   let result;
   try {
@@ -229,12 +223,13 @@ async function execute(interaction, { scheduledPosts } = {}) {
         const prepared = await downloadAndPrepare(url, {
           qualityMode,
           traceId,
+          report: audit.media,
           deferHostedUpload: Boolean(dueAt),
           playlistItem: carouselPick ? carouselPick.playlistItem : undefined,
           mediaKind: carouselPick ? carouselPick.mediaKind : undefined,
           includeDescription,
           onProgress: (percent, stage) => {
-            markStage(stage === 'upload' ? 'r2Upload' : stage);
+            audit.markStage(stage === 'upload' ? 'r2Upload' : stage);
             return progress.update(percent, stage);
           },
         });
@@ -243,6 +238,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
           await scheduledPosts.schedule({
             id: traceId, guildId: interaction.guildId, channelId: interaction.channelId,
             dueAt, author, text: postCaption(prepared, includeDescription), spoiler: asSpoiler,
+            requestedBy: { id: interaction.user.id, username: interaction.user.username },
           }, prepared);
         } finally {
           prepared.cleanup();
@@ -253,19 +249,20 @@ async function execute(interaction, { scheduledPosts } = {}) {
           // Only show queue UI if someone is ahead
           if (info.position > 0) {
             progress.setQueued(info).catch(() => {});
+            if (!queueLogged) audit.queued(info.position);
+            queueLogged = true;
           }
         },
         onStart: () => {
-          markStage('metadata');
+          audit.markStage('metadata');
           progress.force(1, 'metadata').catch(() => {});
         },
       }
     );
   } catch (err) {
-    logTimings('processing_failed');
     await progress.close();
     const message = formatDownloadError(err && err.message ? err.message : err);
-    console.error(`[video] download failed: ${message}`);
+    audit.fail('fallido', err, message);
     const content = `No se pudo descargar el media:\n${message}`;
     try {
       await interaction.editReply({ content, embeds: [], components: [] });
@@ -276,7 +273,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
   }
 
   if (dueAt) {
-    logTimings('scheduled');
+    audit.succeed('programado', { publicacion: formatTimestamp(new Date(dueAt)) });
     await progress.close();
     await interaction.editReply({
       content: scheduleConfirmation(dueAt), embeds: [], components: [],
@@ -285,7 +282,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
   }
 
   try {
-    markStage('discord');
+    audit.markStage('discord');
     await progress.force(98, 'upload');
 
     // Delete progress reply, then send standalone channel messages (not followUp).
@@ -317,12 +314,11 @@ async function execute(interaction, { scheduledPosts } = {}) {
       await channel.send({ files: [attachment] });
       console.log(`[video] attachment sent ${attachment.name} bytes=${result.sizeBytes || 0}`);
     }
-    logTimings('sent');
+    audit.succeed('enviado');
   } catch (err) {
-    logTimings('send_failed');
     await progress.close();
     const message = err && err.message ? err.message : 'Error al enviar el archivo.';
-    console.error(`[video] send failed: ${message}`);
+    audit.fail('envio_fallido', err, message);
     const errorText = `Descarga OK pero falló el envío:\n\`\`\`${message.slice(0, 1500)}\`\`\``;
     try {
       if (!interaction.replied && !interaction.deferred) {

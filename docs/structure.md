@@ -19,7 +19,12 @@ dc-downloader/
 │   ├── troubleshooting.md
 │   └── structure.md          # este archivo
 ├── scripts/
-│   ├── test-download.js
+│   ├── test-download.js       # Descargas reales por fixture (`heavy` = casos 4K/AV1)
+│   ├── test-youtube-fallback.js
+│   ├── test-video-dimensions.js
+│   ├── test-scheduled-posts.js
+│   ├── test-encode-guard.js   # Límite de tiempo y rescate de FFmpeg
+│   ├── test-logging.js        # Formato de logs y líneas [audit]
 │   ├── e2e-smoke.js
 │   ├── ensure-bins.js
 │   ├── verify-bins.js
@@ -53,7 +58,9 @@ dc-downloader/
         ├── progress.js
         ├── bins.js
         ├── botAvailability.js
-        └── downloadError.js
+        ├── downloadError.js
+        ├── logger.js          # Hora de Madrid, nivel y req/usuario en cada línea
+        └── audit.js           # Línea [audit] por job
 ```
 
 | Pregunta | Archivo |
@@ -67,3 +74,4 @@ dc-downloader/
 | ¿Dónde está la cola? | `src/services/jobQueue.js` |
 | ¿Dónde se pinta el %? | `src/utils/progress.js` |
 | ¿Dónde se leen límites? | `src/config.js` ← env |
+| ¿Dónde se escriben los logs de auditoría? | `src/utils/audit.js` · `src/utils/logger.js` |

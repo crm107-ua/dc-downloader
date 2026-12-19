@@ -89,6 +89,8 @@ src/
     bins.js                # ffmpeg / ffprobe / yt-dlp
     botAvailability.js     # BOT_OFFLINE + drain SIGTERM
     downloadError.js       # Mensajes de error al usuario
+    logger.js              # Hora de Madrid + nivel + req/usuario en cada línea de PM2
+    audit.js               # Línea [audit] por job: usuario, proveedor, flags, fuente, salida, tiempos, error
 ```
 
 | Pregunta | Archivo |
@@ -102,6 +104,7 @@ src/
 | ¿Dónde está la cola? | `src/services/jobQueue.js` |
 | ¿Dónde se pinta el %? | `src/utils/progress.js` |
 | ¿Dónde se leen límites? | `src/config.js` ← env |
+| ¿Dónde se registra quién pidió qué y cómo acabó? | `src/utils/audit.js` (líneas `[audit]`) |
 
 ---
 
@@ -118,10 +121,10 @@ InteractionCreate (/video)
        → onQueued → UI "En cola" si position > 0
        → onStart  → metadata
        → fetchMetadata (yt-dlp) → assertDuration  (omitido en fotos)
-       → downloadRaw (yt-dlp -f provider | thumbnail si foto | fetchFallbackMedia)
-       → compressToLimit (FFmpeg)  (omitido en fotos; R2 si >5 min)
+       → downloadRaw (yt-dlp -f + -S formatSort(budget) | thumbnail si foto | fetchFallbackMedia)
+       → compressToLimit (FFmpeg + pace guard)  (omitido en fotos; R2 si >5 min)
   → deleteReply + channel.send(author card ± caption) + channel.send(files|R2 ± spoiler)
-  → cleanup jobDir
+  → cleanup jobDir · audit.succeed/fail → una línea [audit]
 ```
 
 - Los comandos usan modo **`auto`**. El compresor conserva `rapida` y `alta` para uso interno.
@@ -141,7 +144,9 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Objetivo | Qué editar | Qué no tocar |
 |----------|------------|--------------|
 | Nuevo proveedor | `providers/<id>.js` + `providers/index.js` | downloader/compressor |
-| Mejorar encode | `compressor.js` (`buildEncodeAttempts`) | providers (salvo source `-f`) |
+| Mejorar encode | `compressor.js` (`buildEncodeAttempts`) | providers (salvo source `-f` / `-S`) |
+| Encode demasiado lento / timeout FFmpeg | Provider: `formatSort(budget)` para bajar una variante adecuada. `compressor.js`: `createPaceGuard` / `rescuePresetFor` | Subir timeouts o encadenar presets lentos (bloquean la cola) |
+| Logs / auditoría | `utils/audit.js` (campos), `utils/logger.js` (prefijo), `report` en downloader/compressor | `console.log` sueltos con datos de usuario o URLs firmadas |
 | Cambiar barra / textos UI | `utils/progress.js`, `commands/help.js` | — |
 | Opción slash nueva | `commands/video.js` (+ restart / `register`) | — |
 | Límite duración/tamaño | `.env` / `config.js` | Hardcodear en providers |
@@ -153,7 +158,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Instagram carrusel | `instagram.js` `listMediaChoices` + UI en `video.js` | Forzar siempre el primer ítem |
 | Instagram freeze / VP9 | format `3/2/1` + compressor sin `-c copy` de no-H.264 | Mezclar DASH VP9 con stream copy |
 | Instagram restringido / rate-limit | `listMediaChoices` soft-fail (no abortar `/video`) + `fetchFallbackMedia` multi-API | Abortar en “No se pudo preparar el carrusel”; cookies obligatorias |
-| Vídeo más pequeño en Discord | `compressor.js`: conservar los píxeles, la orientación y el SAR de la fuente | Reescalar por bitrate, calidad, duración o proveedor |
+| Vídeo más pequeño en Discord | `compressor.js`: conservar los píxeles, la orientación y el SAR de la fuente. La variante que se descarga la elige el provider con `formatSort(budget)` | Reescalar en el compressor por bitrate, calidad, duración o proveedor |
 | Vídeos >5 min | `r2Storage.js` (upload HQ si ya H.264) | Comprimir a 10 MB |
 | R2 almacenamiento | FIFO `enforceStorageBudget` (~9 GB) | Borrar por edad como temp |
 | Facebook reel / fb.watch | `providers/facebook.js` + registry | Lógica FB en downloader |
@@ -173,7 +178,8 @@ Contrato mínimo (`contract.js`):
 - `id`, `label`, `hosts` (y/o `matches(host)`)
 - `formatSelector()` → string para `yt-dlp -f`
 - `extraArgs()` → `string[]`
-- Opcional: `analyzeMeta`, `normalizeUrl`, `resolveSource`, `resolveCaption`, `listMediaChoices`, `fetchFallbackMedia`
+- Opcional: `formatSort(budget)`, `analyzeMeta`, `normalizeUrl`, `resolveSource`, `resolveCaption`, `listMediaChoices`, `fetchFallbackMedia`
+- `formatSort(budget)` devuelve el `-S` de yt-dlp a partir de `{ durationSeconds, targetBytes, hostedDelivery }`. YouTube lo usa para no bajar 4K/AV1 que luego habría que recodificar a 10 MB. `fetchFallbackMedia` recibe el mismo presupuesto en `ctx.sourceBudget`.
 - `ytdlpRecovery` configura perfiles de reintento y validaciones del provider. Los intentos se ejecutan en serie dentro del mismo job.
 - Si el fallback trae pistas separadas, `fetchFallbackMedia` devuelve `directUrl` para el vídeo y `audioUrl` para el audio. El pipeline las une y valida la pista de vídeo antes de entregar el archivo.
 
@@ -202,7 +208,8 @@ Tablas y pitfalls: [`docs/providers.md`](docs/providers.md).
 - `normalizeQualityMode` → defecto **`auto`**.
 - Perfiles en `buildEncodeAttempts(videoBitrateKbps, qualityMode)`.
 - `auto` empieza en una pasada rápida, comprueba los bytes y la geometría, y recurre a dos pasadas cuando hace falta.
-- `[video] timing` registra la latencia por etapa y `[compress] pass` mide cada pasada de FFmpeg. Los logs de x264 residen en el directorio del job durante el encode.
+- `[audit]` registra por job la latencia de cada etapa, la fuente, la salida y el encode. `[compress] pass` mide cada pasada de FFmpeg. Los logs de x264 residen en el directorio del job durante el encode.
+- Cada pasada tiene presupuesto de tiempo. Si la proyección lo supera, `createPaceGuard` corta la pasada. Se hace un único rescate con `superfast`/`ultrafast` si cabe; si no, falla con `ENCODE_TOO_SLOW`. Nunca se encadenan presets más lentos tras un timeout.
 - Los perfiles conservan la geometría y ajustan el bitrate. Si un borde tiene longitud impar, el encode H.264 añade un píxel en ese borde para yuv420p.
 - Si el archivo rebasa el límite del adjunto con sus dimensiones originales, el bot puede usar R2 cuando está disponible y el provider admite ese tipo de entrega.
 - Interaction Discord ~15 min → no encolar jobs enormes sin aviso.
@@ -240,8 +247,8 @@ npm run register
 npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
-node --test scripts/test-video-dimensions.js
-node --test scripts/test-scheduled-posts.js
+npm run test:download -- heavy
+node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js
 npm run test:e2e
 npm run verify:bins
 ```
@@ -273,6 +280,9 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - Reintroducir el selector `calidad` de Discord al editar los perfiles internos.
 - Subir `MAX_FILE_SIZE_MB` por encima del límite real de Discord sin avisar.
 - Spoiler vía opciones del constructor de `AttachmentBuilder`.
+- Bajar siempre la resolución máxima de YouTube (4K/AV1) para un adjunto de 10 MB: el encode en el VPS agota el tiempo y bloquea la cola.
+- Reintentar un encode que agotó el tiempo con presets más lentos (`medium`, dos pasadas).
+- Escribir en logs URLs firmadas completas o el token.
 
 ---
 
@@ -284,6 +294,7 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - [ ] ¿Duración pre-download?
 - [ ] ¿MP4 / R2 respetan los topes?
 - [ ] ¿Temp del job se limpia en éxito y error?
+- [ ] ¿El job deja su línea `[audit]` en éxito, rechazo y error?
 - [ ] ¿`README` / `docs/*` / `USO` / `AGENTS` al día si cambió UX o arquitectura?
 - [ ] ¿Sin secretos en el diff?
 - [ ] ¿En prod solo se reinició `dc-downloader`?

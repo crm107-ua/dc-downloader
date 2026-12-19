@@ -69,6 +69,8 @@ Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imá
 - **≤ 5 min** → adjunto Discord comprimido (&lt;10 MB)
 - **> 5 min** → Cloudflare R2 en alta calidad + enlace (si R2 está activo)
 - Si un vídeo corto supera el límite con sus dimensiones originales, puede entregarse por R2. Spotify usa siempre adjunto.
+- En YouTube y Spotify, la resolución depende de la duración: cuanto más largo es el vídeo, menor es la resolución que cabe en 10 MB (por ejemplo, 1080p hasta ~30 s y 360p en torno a 3–4 min).
+- Si un vídeo es demasiado pesado para comprimirlo a tiempo, el bot lo indica en unos segundos y atiende el siguiente de la cola.
 - Spotify → siempre adjunto ≤10 MB
 - Temp del VPS: se limpia por job + residuos antiguos
 - R2: borrado FIFO al acercarse a **~9 GB**

@@ -55,6 +55,8 @@ Usuario Discord
 | `src/services/jobQueue.js` | Un job activo; waiters FIFO |
 | `src/services/tempCleanup.js` | GC local de `TEMP_DIR` (+ R2 vía storage) |
 | `src/utils/progress.js` | Embed de progreso + heartbeat |
+| `src/utils/logger.js` | Hora de Madrid, nivel y `req`/usuario en cada línea de consola |
+| `src/utils/audit.js` | Línea `[audit]` por evento de un job (usuario, proveedor, flags, fuente, salida, tiempos, error) |
 | `src/utils/bins.js` | Resolución de ffmpeg / ffprobe / yt-dlp |
 | `src/utils/botAvailability.js` | Modo mantenimiento / drain al parar |
 | `src/config.js` | Env, allowlist, `parseAllowedUrl` |
@@ -70,8 +72,8 @@ Usuario Discord
 3. **Defer** — respuesta diferida; Instagram puede mostrar Select Menu de carrusel.
 4. **Cola** — `jobQueue.enqueue`; si `position >= 1`, UI “En cola”.
 5. **Metadatos** — yt-dlp (o fallback del provider) → duración ≤ `MAX_DURATION_SECONDS` **antes** de bajar (omitido en fotos).
-6. **Descarga** — `-f` del provider o `fetchFallbackMedia` → `TEMP_DIR/<uuid>/`.
-7. **Compresión o R2** — FFprobe comprueba que la descarga contiene una pista de vídeo real. Hasta 5 min (o Spotify `forceAttachment`), FFmpeg genera un MP4 dentro de `MAX_FILE_SIZE_MB`. Por encima de 5 min con R2, se prepara el MP4 para subirlo y enviar su URL.
+6. **Descarga** — `-f` y `-S` del provider (o `fetchFallbackMedia`) → `TEMP_DIR/<uuid>/`. Con la duración ya conocida, el downloader pasa al provider el presupuesto de la entrega (`formatSort(budget)`, `ctx.sourceBudget`): duración, bytes disponibles y si va a R2. Así el provider elige una variante que el servidor puede comprimir a tiempo.
+7. **Compresión o R2** — FFprobe comprueba que la descarga contiene una pista de vídeo real. Hasta 5 min (o Spotify `forceAttachment`), FFmpeg genera un MP4 dentro de `MAX_FILE_SIZE_MB`. Por encima de 5 min con R2, se prepara el MP4 para subirlo y enviar su URL. Ver [Límite de tiempo de FFmpeg](#límite-de-tiempo-de-ffmpeg).
 8. **Entrega** — borra el reply de progreso; `channel.send` card (± caption) + media (adjunto o enlace; spoiler si aplica).
 9. **Cleanup** — borra el jobDir; barrido oportunista de residuos viejos.
 
@@ -97,7 +99,24 @@ Usuario Discord
 | `alta` | Mejor imagen; encode más lento (multipass si hace falta) |
 | `rapida` | Presets rápidos, una pasada |
 
-El log `[video] timing` registra los milisegundos de cola, metadatos, descarga, compresión, subida a R2 y envío a Discord cuando aplica. Cada registro `[compress] pass` indica el preset, el número de pasada y su duración.
+### Límite de tiempo de FFmpeg
+
+Cada pasada tiene un presupuesto de tiempo: 1,4 × la duración en `auto` (0,9 × en `rapida`, 2 × en `alta`), entre 90 s y 13 min. La preparación para R2 tiene 1,2 × la duración, entre 2 y 25 min. Durante la pasada, `createPaceGuard` proyecta el tiempo total a partir del progreso de FFmpeg. Si la proyección supera el presupuesto, corta la pasada sin esperar al timeout:
+
+- Si un preset más rápido (`superfast`, `ultrafast`) cabe con un 15 % de margen, se hace un único intento de rescate de una pasada con ese preset.
+- Si no, el job falla con `ENCODE_TOO_SLOW` y el mensaje «El vídeo es demasiado pesado para comprimirlo a tiempo en este servidor». La cola sigue con el siguiente job.
+
+La preparación para R2 (`ultrafast`) usa la misma protección, sin rescate. Un timeout de FFmpeg (`ETIMEDOUT`) tampoco provoca más intentos lentos.
+
+Cada pasada escribe `[compress] pass … preset elapsedMs budgetMs status=ok|timeout|too_slow|failed`.
+
+---
+
+## Logs y auditoría
+
+`logger.installConsoleFormatting()` (al arrancar `index.js`) prefija cada línea con la hora de `Europe/Madrid`, el nivel y, dentro de un comando, `req=<id de interacción> user=<usuario>`. El contexto viaja con `AsyncLocalStorage`. `jobQueue` enlaza cada tarea a su contexto con `AsyncResource.bind`, así que un job en cola conserva su `req` aunque lo arranque otro.
+
+`audit.createJobAudit` escribe `<comando>.recibido` al empezar y una única línea al cerrar (`enviado`, `programado`, `fallido`, `envio_fallido`, `rechazado`). El pipeline rellena `audit.media` (`downloadAndPrepare`, `compressToLimit`, `prepareForHostedDelivery` y `prepareUploadedMedia` reciben `report`), así que un fallo conserva lo que ya se sabía. Formato y campos: [README › Logs y auditoría](../README.md#logs-y-auditoría).
 
 ## Publicaciones programadas
 

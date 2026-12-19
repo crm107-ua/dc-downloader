@@ -2,6 +2,7 @@
  * Global FIFO job queue: only one download/compress job runs at a time.
  * Other /video invocations wait and get live position updates.
  */
+const { AsyncResource } = require('node:async_hooks');
 
 const waiters = [];
 let active = null;
@@ -72,13 +73,16 @@ async function pump() {
  * @param {{ onQueued?: (info: { position: number, waiting: number, active: boolean }) => void, onStart?: () => void }} [hooks]
  */
 function enqueue(task, hooks = {}) {
+  // pump() may run this task from another job's async context; bind it to the
+  // caller's so its log lines keep the right request id.
+  const bind = (fn) => (typeof fn === 'function' ? AsyncResource.bind(fn) : fn);
   return new Promise((resolve, reject) => {
     waiters.push({
-      task,
+      task: bind(task),
       resolve,
       reject,
-      onQueued: hooks.onQueued,
-      onStart: hooks.onStart,
+      onQueued: bind(hooks.onQueued),
+      onStart: bind(hooks.onStart),
     });
     notifyWaiters();
     pump().catch((err) => {

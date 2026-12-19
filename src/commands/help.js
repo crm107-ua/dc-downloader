@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const { getConfig } = require('../config');
 const { supportedLabels, listProviders } = require('../providers');
 
@@ -104,7 +104,7 @@ async function execute(interaction) {
       text: 'by Wanikoko',
     });
 
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 module.exports = { data, execute };

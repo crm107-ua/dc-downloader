@@ -1,9 +1,11 @@
 require('dotenv').config();
+require('../src/utils/logger').installConsoleFormatting();
 
 const fs = require('fs');
 const path = require('path');
 const { downloadAndPrepare } = require('../src/services/downloader');
 const { getConfig } = require('../src/config');
+const { describeEncode, describeStream } = require('../src/utils/audit');
 
 const FIXTURES = [
   {
@@ -102,6 +104,14 @@ const FIXTURES = [
     url: 'https://x.com/trader1sz/status/2114412296097472990?s=20',
     includeDescription: true,
   },
+  // December 2026 failures: 4K/1440p/1080p60 AV1 sources that timed out in FFmpeg.
+  // `npm run test:download -- heavy` runs them; each must finish well inside the pass budget.
+  { name: 'heavy-youtube-4k60-av1-235s', url: 'https://www.youtube.com/watch?v=UbRHOt4EAoY', maxMs: 240000 },
+  { name: 'heavy-youtube-1440p-av1-125s', url: 'https://www.youtube.com/watch?v=2-XxbdR3Nik', maxMs: 240000 },
+  { name: 'heavy-youtube-1080p60-av1-194s', url: 'https://www.youtube.com/watch?v=KB2Q4pSyfog', maxMs: 240000 },
+  { name: 'heavy-youtube-1080p-h264-89s', url: 'https://www.youtube.com/watch?v=G69chsAXgQ4', maxMs: 240000 },
+  { name: 'heavy-youtube-4k60-vertical-11s', url: 'https://www.youtube.com/watch?v=EAQfWBHC6_0', maxMs: 240000 },
+  { name: 'heavy-spotify-mv-2160p-210s', url: 'https://open.spotify.com/track/0ZkiAfyLsztEgF0AWapFet', maxMs: 300000 },
 ];
 
 function mb(bytes) {
@@ -144,12 +154,26 @@ async function testOne(fixture) {
   console.log(fixture.url);
 
   let result;
+  const report = {};
+  const started = Date.now();
   try {
     result = await downloadAndPrepare(fixture.url, {
       playlistItem: fixture.playlistItem,
       mediaKind: fixture.mediaKind,
       includeDescription: Boolean(fixture.includeDescription),
+      report,
     });
+    const elapsedMs = Date.now() - started;
+    console.log(
+      `report: total=${(elapsedMs / 1000).toFixed(1)}s seleccion=${report.formatSort || '-'} ` +
+      `fuente="${describeStream(report.source, report.durationSeconds) || '-'}" ` +
+      `salida="${describeStream(report.output, report.durationSeconds) || '-'}" ` +
+      `codificacion="${describeEncode(report.encode) || '-'}"`
+    );
+    if (fixture.maxMs && elapsedMs > fixture.maxMs) {
+      result.cleanup();
+      throw new Error(`${fixture.name}: tardó ${(elapsedMs / 1000).toFixed(1)}s (máximo ${fixture.maxMs / 1000}s)`);
+    }
   } catch (err) {
     const message = String((err && err.message) || err || '');
     if (fixture.expectError && fixture.expectError.test(message)) {
