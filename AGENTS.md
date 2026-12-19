@@ -153,7 +153,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Cookies | `.env` `COOKIES_*` | Meter cookies en código |
 | Cola / paralelismo | `jobQueue.js` | Quitar enqueue de `video.js` |
 | YouTube URL weird | `providers/youtube.js` `normalizeUrl` | Truncar stdout a mano |
-| YouTube 403 / age-gate / bot-check | `youtube.js` `ytdlpRecovery` y `fetchFallbackMedia`; yt-dlp y EJS al día | Repetir el mismo perfil tras un 403 o pedir `COOKIES_FILE` al usuario |
+| YouTube 403 / age-gate / bot-check | `youtube.js` `ytdlpRecovery` (`profiles(config)`, `reuseMetadata`) y `fetchFallbackMedia`; yt-dlp y EJS al día; versiones de `INNERTUBE_CLIENTS` alineadas con yt-dlp | Repetir el mismo perfil tras un 403, pedir `COOKIES_FILE` al usuario, usar la cuenta antes de las rutas anónimas o hacer pruebas masivas desde el VPS |
 | Spotify → MV YouTube bot-check | `spotify.js` (Piped/Invidious) + format/fallback de YouTube | Pedir cookies YouTube |
 | Instagram carrusel | `instagram.js` `listMediaChoices` + UI en `video.js` | Forzar siempre el primer ítem |
 | Instagram freeze / VP9 | format `3/2/1` + compressor sin `-c copy` de no-H.264 | Mezclar DASH VP9 con stream copy |
@@ -180,7 +180,8 @@ Contrato mínimo (`contract.js`):
 - `extraArgs()` → `string[]`
 - Opcional: `formatSort(budget)`, `analyzeMeta`, `normalizeUrl`, `resolveSource`, `resolveCaption`, `listMediaChoices`, `fetchFallbackMedia`
 - `formatSort(budget)` devuelve el `-S` de yt-dlp a partir de `{ durationSeconds, targetBytes, hostedDelivery }`. YouTube lo usa para no bajar 4K/AV1 que luego habría que recodificar a 10 MB. `fetchFallbackMedia` recibe el mismo presupuesto en `ctx.sourceBudget`.
-- `ytdlpRecovery` configura perfiles de reintento y validaciones del provider. Los intentos se ejecutan en serie dentro del mismo job.
+- `ytdlpRecovery` configura perfiles de reintento y validaciones del provider. Los intentos se ejecutan en serie dentro del mismo job. `profiles` puede ser una función de `config` (p. ej. la ruta con cuenta de YouTube si existe `YOUTUBE_COOKIES_FILE`). `reuseMetadata` hace que la primera descarga use la extracción de metadatos guardada, una petición al reproductor por vídeo en vez de dos.
+- Cada job guarda en `report.route` la ruta que entregó el vídeo (`ruta` en `[audit]`).
 - Si el fallback trae pistas separadas, `fetchFallbackMedia` devuelve `directUrl` para el vídeo y `audioUrl` para el audio. El pipeline las une y valida la pista de vídeo antes de entregar el archivo.
 
 Registry: `PROVIDERS` en `providers/index.js`.  
@@ -231,6 +232,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `KLIPY_API_KEY` | Clave opcional autorizada para buscar GIF por slug desde el servidor |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
+| `YOUTUBE_COOKIES_FILE` | Cuenta secundaria de YouTube, solo como última ruta tras «not a bot» |
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | Apagado lógico |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | Binarios explícitos |
 

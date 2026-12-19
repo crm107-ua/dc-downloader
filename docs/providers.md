@@ -15,7 +15,7 @@ Contrato documentado en [`src/providers/contract.js`](../src/providers/contract.
 | `formatSelector()` | Sí | String para `yt-dlp -f` |
 | `formatSort(budget)` | No | String para `yt-dlp -S` (defecto `res,vcodec:avc,acodec:m4a`). `budget = { durationSeconds, targetBytes, hostedDelivery }` describe lo que admite la entrega, para elegir una variante que el servidor pueda comprimir a tiempo. |
 | `extraArgs(opts)` | Sí | Flags extra yt-dlp (`playlistItem`, `mediaKind`, …) |
-| `ytdlpRecovery` | No | Perfiles ordenados de yt-dlp, errores recuperables y requisitos de duración/audio. |
+| `ytdlpRecovery` | No | Perfiles ordenados de yt-dlp (array o `profiles(config)`), errores recuperables y requisitos de duración/audio. Con `reuseMetadata`, la descarga del primer intento usa la extracción de metadatos guardada (`--load-info-json`) en vez de extraer otra vez. |
 | `normalizeUrl(url)` | No | Limpia tracking / canonicaliza |
 | `analyzeMeta(meta)` | No | p. ej. watermark TikTok |
 | `listMediaChoices(url, ctx)` | No | Carruseles → items `{ index, kind, label }` |
@@ -35,7 +35,7 @@ Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `suppor
 |------------|--------------|--------|-------|
 | **X / Twitter** | `x.com`, `twitter.com` | Mayor resolución disponible con vídeo y audio | Caption vía fxtwitter; cookies opcionales |
 | **Reddit** | `reddit.com`, `old.reddit.com`, `redd.it` (posts y `/s/`) | Preferir **DASH/HLS** (vídeo+audio); CMAF suele ser **solo vídeo** | `fetchFallbackMedia` si JSON anti-bot / 403 `i.redd.it`; no pedir cookies al usuario |
-| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | Lado corto máximo según el bitrate que permite la entrega, con H.264 y ≤30 fps preferidos. Adjunto: ≥2600 kbps → 1080, ≥1200 → 720, ≥560 → 480, ≥300 → 360, ≥160 → 240. R2: ≥4500 → 1080, ≥2500 → 720, si no 480 | Clientes predeterminados → formatos comprobados → clientes alternativos → fuentes públicas. El fallback aplica el mismo tope y, a igual resolución, prefiere vídeo con audio integrado. Spotify hereda esta selección al resolver a YouTube. |
+| **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | Lado corto máximo según el bitrate que permite la entrega, con H.264 y ≤30 fps preferidos. Adjunto: ≥2600 kbps → 1080, ≥1200 → 720, ≥560 → 480, ≥300 → 360, ≥160 → 240. R2: ≥4500 → 1080, ≥2500 → 720, si no 480 | Una sola extracción por vídeo: la descarga reutiliza los metadatos. Rutas: clientes predeterminados de yt-dlp (`tv_samsung`, `visionos`) → formatos comprobados → `tv_downgraded` + `android_vr` → cuenta opcional (`YOUTUBE_COOKIES_FILE`) → Innertube directo y fuentes públicas. El fallback aplica el mismo tope y, a igual resolución, prefiere vídeo con audio integrado. Spotify hereda esta selección al resolver a YouTube. |
 | **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies |
 | **Instagram** | `instagram.com`, `instagr.am` | Progressive `3/2/1` H.264 (no DASH VP9) | Carruseles → Select Menu; rate-limit / Restricted / login → soft-fail carrusel + `fetchFallbackMedia` (downloadgram/instasave, reintentos) |
 | **Facebook** | `facebook.com`, `fb.watch` | `hd/sd` progressive | `normalizeUrl` unifica reel/watch |
@@ -59,7 +59,7 @@ No hace falta tocar downloader, compressor ni Discord.
 | Caso | Dónde | Qué no hacer |
 |------|-------|--------------|
 | Reddit mudo | Preferir DASH antes que CMAF | Preferir CMAF “porque es un solo MP4” |
-| YouTube 403 / bot-check | `youtube.js` y su configuración `ytdlpRecovery` | Pedir `COOKIES_FILE` al usuario de Discord |
+| YouTube 403 / bot-check | `youtube.js` y su configuración `ytdlpRecovery` (rutas anónimas y cuenta opcional del servidor) | Pedir `COOKIES_FILE` al usuario de Discord; usar la cuenta en todas las peticiones; extraer dos veces el mismo vídeo |
 | YouTube 4K / AV1 agota el tiempo de FFmpeg | `youtube.js` → `formatSort` / `sourceResolutionCap` | Bajar siempre `res` máxima y recodificar 4K en el VPS para un adjunto de 10 MB |
 | Spotify preview corto | `spotify.js` `resolveSource` duración ≥55% track | Aceptar `smart-preview-clips` ~30 s |
 | IG freeze (audio sí) | Format progressive + no `-c copy` VP9 | Mezclar DASH VP9 con stream copy |

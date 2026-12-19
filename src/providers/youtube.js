@@ -21,41 +21,54 @@ const OFFICIAL_CDN_BY_ID = {
   },
 };
 
+/**
+ * Direct Innertube fallback: app clients that return plain stream URLs (no JS player).
+ * Versions and user agents mirror yt-dlp 2026.12.06 (`yt_dlp/extractor/youtube/_base.py`);
+ * refresh them together with bin/yt-dlp. `number` is INNERTUBE_CONTEXT_CLIENT_NAME.
+ */
 const INNERTUBE_CLIENTS = [
   {
-    name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-    version: '2.0',
-    thirdParty: true,
-    clientScreen: 'WATCH',
+    name: 'VISIONOS',
+    number: 101,
+    version: '1.02',
+    deviceMake: 'Apple',
+    deviceModel: 'RealityDevice17,1',
+    osName: 'visionOS',
+    osVersion: '26.5.23O471',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
   },
   {
-    name: 'WEB_EMBEDDED_PLAYER',
-    version: '1.20250317.01.00',
-    thirdParty: true,
-    clientScreen: 'EMBED',
-  },
-  {
-    name: 'WEB',
-    version: '2.20250317.01.00',
-    thirdParty: true,
-    clientScreen: 'EMBED',
-  },
-  {
-    name: 'ANDROID',
-    version: '19.09.37',
-    androidSdkVersion: 30,
+    name: 'ANDROID_VR',
+    number: 28,
+    version: '1.65.10',
+    deviceMake: 'Oculus',
+    deviceModel: 'Quest 3',
+    androidSdkVersion: 32,
+    osName: 'Android',
+    osVersion: '12L',
+    userAgent: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
   },
   {
     name: 'IOS',
-    version: '20.10.4',
+    number: 5,
+    version: '21.26.4',
+    deviceMake: 'Apple',
     deviceModel: 'iPhone16,2',
+    osName: 'iPhone',
+    osVersion: '18.3.2.22D82',
+    userAgent: 'com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
   },
   {
-    name: 'TVHTML5',
-    version: '7.20250312.16.00',
-    userAgent: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
+    name: 'ANDROID',
+    number: 3,
+    version: '21.26.364',
+    androidSdkVersion: 30,
+    osName: 'Android',
+    osVersion: '11',
+    userAgent: 'com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip',
   },
 ];
+const CONTEXT_FIELDS = ['deviceMake', 'deviceModel', 'androidSdkVersion', 'osName', 'osVersion', 'userAgent'];
 
 const FRONTEND_APIS = [
   (id) => `https://api.piped.private.coffee/streams/${id}`,
@@ -177,42 +190,33 @@ function pickFromPipedOrInvidious(payload, maxShortSide) {
   };
 }
 
-async function innertubePlayer(videoId, client, signal) {
-  const body = {
-    context: {
-      client: {
-        clientName: client.name,
-        clientVersion: client.version,
-        hl: 'en',
-        gl: 'US',
-      },
-    },
-    videoId,
-    contentCheckOk: true,
-    racyCheckOk: true,
-  };
-  if (client.clientScreen) body.context.client.clientScreen = client.clientScreen;
-  if (client.androidSdkVersion) body.context.client.androidSdkVersion = client.androidSdkVersion;
-  if (client.deviceModel) body.context.client.deviceModel = client.deviceModel;
-  if (client.userAgent) body.context.client.userAgent = client.userAgent;
-  if (client.thirdParty) {
-    body.context.thirdParty = { embedUrl: 'https://www.youtube.com/' };
+/** Request shaped like the app client it names: context, user agent and client headers agree. */
+function innertubeRequest(videoId, client) {
+  const context = { clientName: client.name, clientVersion: client.version, hl: 'en', gl: 'US' };
+  for (const field of CONTEXT_FIELDS) {
+    if (client[field] != null) context[field] = client[field];
   }
+  return {
+    url: 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': client.userAgent,
+      'X-YouTube-Client-Name': String(client.number),
+      'X-YouTube-Client-Version': client.version,
+      Origin: 'https://www.youtube.com',
+    },
+    body: { context: { client: context }, videoId, contentCheckOk: true, racyCheckOk: true },
+  };
+}
 
-  const res = await fetch(
-    'https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': UA,
-        'X-YouTube-Client-Name': '1',
-        'X-YouTube-Client-Version': client.version,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-    }
-  );
+async function innertubePlayer(videoId, client, signal) {
+  const request = innertubeRequest(videoId, client);
+  const res = await fetch(request.url, {
+    method: 'POST',
+    headers: request.headers,
+    body: JSON.stringify(request.body),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  });
   if (!res.ok) return null;
   return res.json();
 }
@@ -241,12 +245,13 @@ async function tryInnertube(videoId, skip, attempted, signal, maxShortSide) {
           title,
           id: videoId,
           durationSeconds: Number.isFinite(duration) ? duration : null,
-          requestHeaders: {
-            Referer: 'https://www.youtube.com/',
-            'User-Agent': UA,
-          },
+          // Stream URLs are bound to the client that requested them.
+          requestHeaders: { 'User-Agent': client.userAgent },
+          route: `innertube-${client.name.toLowerCase()}`,
         };
       }
+      const reason = j.playabilityStatus?.reason || j.playabilityStatus?.status || 'sin streams';
+      console.warn(`[youtube] innertube ${client.name}: ${String(reason).slice(0, 120)}`);
     } catch {
       // try next client
     }
@@ -280,6 +285,7 @@ async function tryFrontends(videoId, skip, attempted, signal, maxShortSide) {
             Referer: 'https://www.youtube.com/',
             'User-Agent': UA,
           },
+          route: `frontend-${new URL(url).hostname}`,
         };
       }
     } catch {
@@ -376,21 +382,33 @@ const provider = {
   ytdlpRecovery: {
     requireDuration: true,
     requireAudio: true,
+    // The download reuses the metadata extraction: one player request per job instead of two.
+    reuseMetadata: true,
     metadataTimeoutMs: 30000,
     fallbackAttempts: 3,
     fallbackLookupMs: 25000,
-    profiles: [
-      { name: 'default' },
-      {
-        name: 'checked-formats',
-        downloadArgs: ['--check-formats'],
-      },
-      {
-        name: 'alternate-clients',
-        args: ['--extractor-args', 'youtube:player_client=web_embedded,android_vr,web_safari'],
-        downloadArgs: ['--check-formats'],
-      },
-    ],
+    /**
+     * yt-dlp defaults (tv_samsung, visionos) → same clients with checked formats →
+     * tv_downgraded and android_vr, which YouTube rate-limits separately → optional account.
+     * yt-dlp treats each client's "not a bot" as a warning and keeps the ones that answer.
+     * The account only runs after the anonymous routes fail: a signed-in session is what
+     * lifts an IP-wide restriction.
+     */
+    profiles(config = {}) {
+      const profiles = [
+        { name: 'default' },
+        { name: 'checked-formats', downloadArgs: ['--check-formats'] },
+        {
+          name: 'alternate-clients',
+          args: ['--extractor-args', 'youtube:player_client=tv_downgraded,android_vr'],
+          downloadArgs: ['--check-formats'],
+        },
+      ];
+      if (config.youtubeCookiesFile) {
+        profiles.push({ name: 'account-cookies', args: ['--cookies', config.youtubeCookiesFile] });
+      }
+      return profiles;
+    },
     shouldRetry(error) {
       return RECOVERABLE_ERRORS.some((pattern) => pattern.test(error.message));
     },
@@ -437,7 +455,9 @@ module.exports = provider;
 module.exports.matchesHost = (host) => matchesHost(provider, host);
 module.exports._test = {
   extractVideoId,
+  innertubeRequest,
   pickFallbackStreams,
   sourceResolutionCap,
+  INNERTUBE_CLIENTS,
   OFFICIAL_CDN_BY_ID,
 };

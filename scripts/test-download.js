@@ -165,7 +165,7 @@ async function testOne(fixture) {
     });
     const elapsedMs = Date.now() - started;
     console.log(
-      `report: total=${(elapsedMs / 1000).toFixed(1)}s seleccion=${report.formatSort || '-'} ` +
+      `report: total=${(elapsedMs / 1000).toFixed(1)}s seleccion=${report.formatSort || '-'} ruta=${report.route || '-'} ` +
       `fuente="${describeStream(report.source, report.durationSeconds) || '-'}" ` +
       `salida="${describeStream(report.output, report.durationSeconds) || '-'}" ` +
       `codificacion="${describeEncode(report.encode) || '-'}"`

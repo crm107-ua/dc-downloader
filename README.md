@@ -36,7 +36,7 @@ El modo `auto` intenta primero una sola pasada rápida y usa dos pasadas de resp
 
 Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` requiere una hora y al menos un contenido. Puedes combinar texto, vídeo, imagen y un enlace de GIF. En `gif` puedes pegar un enlace directo a un `.gif` o la página del GIF en KLIPY, GIPHY o Tenor. El bot busca la URL del GIF en esas páginas. Al publicar, la tarjeta de autor con el texto aparece antes de los archivos y del enlace directo. El bot te confirma la fecha y la hora y recupera los envíos pendientes al volver a conectarse.
 
-YouTube elige la resolución de la fuente según lo que cabe en la entrega. Por ejemplo, un vídeo de 4 min que va como adjunto de 10 MB se baja a 360p en H.264, no en 4K AV1. Así la compresión tarda segundos en vez de agotar el tiempo. Ante un 403 o un fallo recuperable, YouTube prueba otros formatos y clientes de extracción. La [guía de diagnóstico](docs/troubleshooting.md#youtube-403) incluye las pruebas y la versión de yt-dlp que usa producción.
+YouTube elige la resolución de la fuente según lo que cabe en la entrega. Por ejemplo, un vídeo de 4 min que va como adjunto de 10 MB se baja a 360p en H.264, no en 4K AV1. Así la compresión tarda segundos en vez de agotar el tiempo. Cada vídeo de YouTube se extrae una sola vez: la descarga reutiliza los metadatos. Ante un 403, «Sign in to confirm you're not a bot» o un fallo recuperable, el bot prueba otros formatos y clientes de extracción. Como último recurso, puede usar una [cuenta secundaria](docs/setup.md#ruta-de-youtube-con-cuenta) configurada en el servidor. La [guía de diagnóstico](docs/troubleshooting.md#youtube-403) incluye las pruebas y la versión de yt-dlp que usa producción.
 
 FFmpeg mide su ritmo durante cada pasada. Si el encode no terminaría a tiempo, se repite una vez con un preset más rápido. Si eso tampoco basta, se cancela en segundos con un mensaje claro y la cola no se bloquea.
 
@@ -91,6 +91,7 @@ Cada job escribe una línea `[audit]` al recibirse y otra al terminar, en format
 | `ratio` | Tamaño de la fuente / tamaño de la salida |
 | `codificacion` | Preset de x264, intento, pasadas, bitrate objetivo (vídeo + audio) y tiempo. `copia-sin-recodificar` si la fuente ya cabía; `rescate=` si hizo falta un preset más rápido; `x264-r2` en los vídeos para R2 |
 | `seleccion` | Orden de formatos pasado a yt-dlp (`-S`) |
+| `ruta` | Ruta que entregó el vídeo: `default`, `checked-formats`, `alternate-clients`, `account-cookies`, `innertube-<cliente>` o `frontend-<host>`. Cualquier valor distinto de `default` indica una recuperación |
 | `entrega` | `adjunto` o `r2` |
 | `tiempos` | Duración de cada etapa: `cola`, `metadatos`, `descarga`, `compresion`, `r2`, `discord` y `total` |
 | `estado` | `ok`, `rechazado` o `error` |
@@ -105,6 +106,7 @@ grep '\[audit\]' ~/.pm2/logs/dc-downloader-out.log | tail -20       # últimos j
 grep '\[audit\].*estado=error' ~/.pm2/logs/dc-downloader-out.log    # fallos
 grep 'req=1583218772473282592' ~/.pm2/logs/dc-downloader-*.log      # un job completo
 grep '\[audit\].* usuario=ana ' ~/.pm2/logs/dc-downloader-out.log    # un usuario
+grep '\[audit\].* ruta=' ~/.pm2/logs/dc-downloader-out.log | grep -v ' ruta=default '   # recuperaciones
 ```
 
 ---

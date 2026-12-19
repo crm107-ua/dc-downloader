@@ -71,7 +71,7 @@ Usuario Discord
 2. **Validación** — URL http(s) + hostname en el registry.
 3. **Defer** — respuesta diferida; Instagram puede mostrar Select Menu de carrusel.
 4. **Cola** — `jobQueue.enqueue`; si `position >= 1`, UI “En cola”.
-5. **Metadatos** — yt-dlp (o fallback del provider) → duración ≤ `MAX_DURATION_SECONDS` **antes** de bajar (omitido en fotos).
+5. **Metadatos** — yt-dlp (o fallback del provider) → duración ≤ `MAX_DURATION_SECONDS` **antes** de bajar (omitido en fotos). Con `ytdlpRecovery.reuseMetadata`, yt-dlp guarda la extracción completa en el directorio del job (`--print-to-file %()j`) y la primera descarga la reutiliza (`--load-info-json`).
 6. **Descarga** — `-f` y `-S` del provider (o `fetchFallbackMedia`) → `TEMP_DIR/<uuid>/`. Con la duración ya conocida, el downloader pasa al provider el presupuesto de la entrega (`formatSort(budget)`, `ctx.sourceBudget`): duración, bytes disponibles y si va a R2. Así el provider elige una variante que el servidor puede comprimir a tiempo.
 7. **Compresión o R2** — FFprobe comprueba que la descarga contiene una pista de vídeo real. Hasta 5 min (o Spotify `forceAttachment`), FFmpeg genera un MP4 dentro de `MAX_FILE_SIZE_MB`. Por encima de 5 min con R2, se prepara el MP4 para subirlo y enviar su URL. Ver [Límite de tiempo de FFmpeg](#límite-de-tiempo-de-ffmpeg).
 8. **Entrega** — borra el reply de progreso; `channel.send` card (± caption) + media (adjunto o enlace; spoiler si aplica).

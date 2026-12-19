@@ -172,6 +172,8 @@ async function fetchMetadata(url, config, provider, downloadOptions = {}) {
     '--skip-download',
     '--print',
     '%(.{id,title,duration,webpage_url,live_status})j',
+    // Full info dict for `--load-info-json`, so the download skips a second extraction.
+    ...(downloadOptions.infoJsonPath ? ['--print-to-file', '%()j', downloadOptions.infoJsonPath] : []),
     ...(downloadOptions.profile?.args || []),
     ...providerExtraArgs(provider, downloadOptions),
     ...cookiesArgs(config),
@@ -267,7 +269,9 @@ async function downloadRaw(
     );
   }
 
-  args.push('-o', outTemplate, ...cookiesArgs(config), url);
+  // A saved extraction skips the site's player requests; the URL path extracts again.
+  const source = downloadOptions.infoJsonPath ? ['--load-info-json', downloadOptions.infoJsonPath] : [url];
+  args.push('-o', outTemplate, ...cookiesArgs(config), ...source);
 
   const timeoutMs = hostedDelivery
     ? Math.min(60 * 60 * 1000, Math.max(15 * 60 * 1000, Math.ceil(Number(durationSeconds || 600) * 8000)))
@@ -291,6 +295,21 @@ async function downloadRaw(
   });
 
   if (typeof onDownloadPercent === 'function') onDownloadPercent(100);
+}
+
+/** True when yt-dlp wrote a non-empty info JSON (`--print-to-file %()j`). */
+function savedInfoJson(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(1);
+      return fs.readSync(fd, head, 0, 1, 0) === 1 && head.toString() === '{';
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
 }
 
 function findDownloadedFile(jobDir, jobId) {
@@ -661,7 +680,8 @@ async function runYtdlpVideoPipeline({
   const recovery = provider.ytdlpRecovery;
   const durationCap = config.maxDurationSeconds;
   const isPhoto = downloadOptions.mediaKind === 'photo';
-  const profiles = recovery?.profiles || [{ name: 'default' }];
+  const profiles = (typeof recovery?.profiles === 'function' ? recovery.profiles(config) : recovery?.profiles) ||
+    [{ name: 'default' }];
   let meta;
   let preDuration;
   let downloadDeadline;
@@ -677,10 +697,14 @@ async function runYtdlpVideoPipeline({
   for (const [index, profile] of profiles.entries()) {
     const attemptOptions = { ...downloadOptions, profile };
     const prefix = `${jobId}-${index}`;
+    // Not `${prefix}.…`: findDownloadedFile matches that prefix.
+    const infoJsonPath = recovery?.reuseMetadata && !isPhoto ? path.join(jobDir, `${prefix}-meta.json`) : null;
+    let reuseInfo = false;
     let stage = 'metadata';
     try {
       if (!isPhoto && !meta) {
-        const candidate = await fetchMetadata(resolvedUrl, config, provider, attemptOptions);
+        const candidate = await fetchMetadata(resolvedUrl, config, provider, { ...attemptOptions, infoJsonPath });
+        reuseInfo = Boolean(infoJsonPath) && savedInfoJson(infoJsonPath);
         if (recovery?.requireDuration && ['is_live', 'is_upcoming', 'post_live'].includes(candidate.live_status)) {
           throw new Error('El directo sigue en emisión o en preparación. Prueba cuando esté disponible como vídeo.');
         }
@@ -701,7 +725,9 @@ async function runYtdlpVideoPipeline({
       if (recovery && !hostedDelivery && !downloadDeadline) downloadDeadline = Date.now() + 300000;
       const timeLeft = downloadDeadline == null ? undefined : downloadDeadline - Date.now();
       if (timeLeft != null && timeLeft <= 0) break;
-      console.log(`[${platform}] downloading (${profile.name}) sort=${formatSort}...`);
+      console.log(
+        `[${platform}] downloading (${profile.name}) sort=${formatSort}${reuseInfo ? ' source=metadata' : ''}...`
+      );
       await downloadRaw(
         resolvedUrl,
         provider,
@@ -713,12 +739,14 @@ async function runYtdlpVideoPipeline({
           ...attemptOptions,
           hostedDelivery,
           formatSort,
+          infoJsonPath: reuseInfo ? infoJsonPath : null,
           timeoutMs: index > 0 ? Math.min(timeLeft ?? Infinity, 120000) : timeLeft,
         }
       );
       const rawPath = findDownloadedFile(jobDir, prefix);
       const probedDuration = recovery?.requireAudio ? await probeDuration(rawPath, { requireAudio: true }) : null;
       await onProgress(72, 'download');
+      report.route = profile.name;
       return { meta: meta || { title: 'media', id: jobId }, rawPath, probedDuration };
     } catch (err) {
       if (err.code === 'MAX_DURATION' || (recovery ? !recovery.shouldRetry(err) : !provider.fetchFallbackMedia)) throw err;
@@ -740,6 +768,7 @@ async function runYtdlpVideoPipeline({
   }
   await onProgress(72, 'download');
   const { fb, rawPath } = got;
+  report.route = fb.route || 'fuente-alternativa';
   return {
     meta: {
       title: fb.title || meta?.title || 'media',

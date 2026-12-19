@@ -54,6 +54,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `SCHEDULE_DIR` | No | Directorio persistente de publicaciones, fuera de `TEMP_DIR` y de rutas públicas | `~/.dc-downloader/scheduled` |
 | `KLIPY_API_KEY` | No | Clave de KLIPY autorizada para consultar sus GIF por slug desde el servidor | — |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
+| `YOUTUBE_COOKIES_FILE` | No | Cookies de una cuenta secundaria de YouTube. Solo se usan cuando fallan las rutas anónimas. Ver [Ruta de YouTube con cuenta](#ruta-de-youtube-con-cuenta) | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |
 | `R2_ENABLED` | No | `1` = entrega por R2 para vídeos largos o que exceden el tope del adjunto con sus dimensiones originales | `0` |
 | `R2_ACCOUNT_ID` / keys / `R2_BUCKET` / `R2_ENDPOINT` / `R2_PUBLIC_BASE_URL` | Si R2 | Credenciales S3 + URL pública | — |
@@ -92,6 +93,25 @@ pm2 logs dc-downloader
 - Un solo proceso con el mismo token (no local + prod a la vez).
 - En `pm2 stop` / SIGTERM el bot drena la cola (~12 s) y responde «Servidor apagado…» a comandos nuevos.
 - Para recuperar publicaciones tras reiniciar el VPS, PM2 debe arrancar con el sistema y restaurar `dc-downloader`. Mantén sincronizado el reloj del sistema. El bot convierte los horarios con `Europe/Madrid`.
+
+### Ruta de YouTube con cuenta
+
+«Sign in to confirm you're not a bot» es una restricción que YouTube aplica a la IP del servidor. Sin cuenta, el bot prueba varias rutas anónimas (ver [Proveedores](providers.md#plataformas)). Si YouTube restringe la IP entera, solo una sesión iniciada lo evita. Por eso el último perfil usa una cuenta y solo se ejecuta cuando las rutas anónimas fallan.
+
+1. Usa una cuenta de Google secundaria, nunca la personal. YouTube puede limitar una cuenta que descarga desde un servidor.
+2. En una ventana privada, inicia sesión en youtube.com y exporta las cookies en formato Netscape (extensión «Get cookies.txt LOCALLY» o equivalente). Cierra la ventana sin cerrar sesión: si vuelves a usar esa sesión en el navegador, YouTube rota las cookies. Guía de yt-dlp: [Exporting YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+3. Cópialas al VPS fuera de git y fuera de rutas servidas por el servidor web, con permisos solo para el usuario del bot:
+
+   ```bash
+   install -d -m 700 ~/.dc-downloader
+   install -m 600 youtube-cookies.txt ~/.dc-downloader/youtube-cookies.txt
+   echo "YOUTUBE_COOKIES_FILE=$HOME/.dc-downloader/youtube-cookies.txt" >> /var/www/html/dc-downloader/.env
+   pm2 restart dc-downloader
+   ```
+
+4. Comprueba el arranque: `[youtube] ruta con cuenta: activa`. Cada vídeo que la use deja `ruta=account-cookies` en su línea `[audit]`.
+
+yt-dlp reescribe el archivo con las cookies renovadas, así que debe poder escribir en él. `.gitignore` ya excluye `youtube-cookies.txt` y `cookies*.txt`.
 
 ### Logs
 

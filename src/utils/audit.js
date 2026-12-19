@@ -161,6 +161,7 @@ function createJobAudit({ command, interaction, provider, url, flags }) {
       ratio: compressionRatio(media),
       codificacion: describeEncode(media.encode),
       seleccion: media.formatSort,
+      ruta: media.route,
       entrega: DELIVERY_LABELS[media.delivery] || media.delivery,
     };
   }

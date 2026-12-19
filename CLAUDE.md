@@ -19,6 +19,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - Compresión con las dimensiones y orientación de la fuente para todos los proveedores. R2 también admite vídeos que excedan el límite del adjunto con sus dimensiones originales, salvo si el provider exige adjunto.
 - `auto` prueba una pasada rápida antes del respaldo de dos pasadas. Cada pasada tiene un presupuesto de tiempo: si no cabe, se hace un único rescate con un preset más rápido o falla con `ENCODE_TOO_SLOW`. Nunca se reintenta con presets más lentos.
 - El provider elige la variante de la fuente según el presupuesto de la entrega (`formatSort(budget)`). YouTube no baja 4K/AV1 para un adjunto de 10 MB.
+- YouTube extrae cada vídeo una sola vez (`reuseMetadata`). Ante «not a bot» recorre rutas anónimas con otros clientes. La cuenta del servidor (`YOUTUBE_COOKIES_FILE`) va siempre en último lugar y sus cookies nunca entran en git.
 - Cada job deja una línea `[audit]` (`utils/audit.js`) con usuario, proveedor, flags, fuente, salida, encode, tiempos y error. Toda línea de PM2 lleva hora de Madrid y `req`. No escribas en los logs URLs firmadas ni el token.
 - `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales. Al entregarlos, envía primero la tarjeta de autor y guarda su estado antes de enviar los adjuntos o enlaces.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.

@@ -1,3 +1,4 @@
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
@@ -13,6 +14,14 @@ function parseIdList(raw) {
     .split(/[,;\s]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** Absolute path of an optional file; `missing` when it is configured but absent. */
+function optionalFile(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return { file: '', missing: false };
+  const file = path.resolve(raw);
+  return fs.existsSync(file) ? { file, missing: false } : { file: '', missing: true };
 }
 
 function getConfig() {
@@ -60,6 +69,8 @@ function getConfig() {
   const botOffline =
     offlineRaw === '1' || offlineRaw === 'true' || offlineRaw === 'yes' || offlineRaw === 'on';
 
+  const youtubeCookies = optionalFile(process.env.YOUTUBE_COOKIES_FILE);
+
   return {
     token: process.env.DISCORD_BOT_TOKEN,
     clientId: process.env.DISCORD_CLIENT_ID,
@@ -68,6 +79,9 @@ function getConfig() {
     botOffline,
     cookiesFile: process.env.COOKIES_FILE || '',
     cookiesFromBrowser: process.env.COOKIES_FROM_BROWSER || '',
+    // Last-resort YouTube session: used only after the anonymous routes fail.
+    youtubeCookiesFile: youtubeCookies.file,
+    youtubeCookiesMissing: youtubeCookies.missing,
     maxDurationSeconds,
     maxFileSizeMb: Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10,
     maxFileSizeBytes: Math.floor((Number.isFinite(maxFileSizeMb) ? maxFileSizeMb : 10) * 1024 * 1024),

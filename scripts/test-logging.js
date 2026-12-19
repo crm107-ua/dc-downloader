@@ -75,6 +75,7 @@ test('a delivered job leaves one complete audit line', (t) => {
   Object.assign(audit.media, {
     durationSeconds: 30,
     formatSort: 'res:1080,fps:30,vcodec:avc,acodec:m4a',
+    route: 'default',
     source: { width: 1080, height: 1920, codec: 'h264', fps: 30, sizeBytes: 12 * 1024 * 1024 },
     output: { width: 1080, height: 1920, codec: 'h264', fps: 30, sizeBytes: 9 * 1024 * 1024 },
     encode: { mode: 'encode', preset: 'veryfast', attempt: 1, attempts: 4, passes: 1, videoKbps: 2500, audioKbps: 128, elapsedMs: 41000 },
@@ -92,7 +93,7 @@ test('a delivered job leaves one complete audit line', (t) => {
     'canal=general', 'proveedor=youtube', 'url="https://www.youtube.com/watch?v=JHS1zcjqcRI"', 'flags=spoiler',
     'duracion=30.0s', 'fuente="1080x1920 h264 30fps 3355kbps 12.00MB"', 'salida="1080x1920 h264 30fps 2517kbps 9.00MB"',
     'ratio=1.33x', 'codificacion="x264 veryfast intento=1/4 pasadas=1 objetivo=2628kbps(v2500+a128) 41.0s"',
-    'seleccion=res:1080,fps:30,vcodec:avc,acodec:m4a', 'entrega=adjunto', 'estado=ok',
+    'seleccion=res:1080,fps:30,vcodec:avc,acodec:m4a', 'ruta=default', 'entrega=adjunto', 'estado=ok',
   ]) {
     assert.ok(done.includes(field), `falta ${field} en: ${done}`);
   }

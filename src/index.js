@@ -57,6 +57,12 @@ async function main() {
     console.warn(`[availability] BOT_OFFLINE activo → "${getOfflineMessage()}"`);
   }
 
+  if (config.youtubeCookiesMissing) {
+    console.warn('[youtube] YOUTUBE_COOKIES_FILE no existe: la ruta con cuenta queda desactivada');
+  } else {
+    console.log(`[youtube] ruta con cuenta: ${config.youtubeCookiesFile ? 'activa' : 'no configurada'}`);
+  }
+
   try {
     const { FFMPEG_BIN, FFPROBE_BIN, YT_DLP_BIN } = require('./utils/bins');
     console.log(`[bins] ffmpeg=${FFMPEG_BIN}`);

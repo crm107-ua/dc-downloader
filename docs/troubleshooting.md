@@ -10,6 +10,7 @@
 | TikTok / Instagram fallan | `yt-dlp -U`; TikTok necesita `curl_cffi`; IG/TikTok tienen fallback sin cookies |
 | Vídeo IG congelado (audio sí) | Salida H.264 progressive; compressor no hace `-c copy` de VP9/AV1 |
 | YouTube 403 / error del solucionador de firmas | [Verificar el ejecutable y probar ambos casos de regresión](#youtube-403) |
+| «Sign in to confirm you're not a bot» en `[youtube]` | YouTube restringe la IP del servidor. El job sigue por las rutas alternativas; `ruta` en `[audit]` indica cuál entregó el vídeo. Si todas fallan, configura la [ruta con cuenta](setup.md#ruta-de-youtube-con-cuenta). No lances pruebas masivas contra YouTube desde el VPS: aumentan la restricción. |
 | Spotify ~30 s | Preview rechazado a propósito; buscar MV de duración ≈ track |
 | Spoiler no tapa | Debe ser `attachment.setSpoiler(true)`, no `{ spoiler: true }` en el ctor |
 | Barra «En cola» | Normal: otro `/video` activo |
