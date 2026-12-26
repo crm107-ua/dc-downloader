@@ -136,7 +136,7 @@ test('slash commands publish immediately or keep the prepared card and media for
     };
   });
   const { video, programar } = require('../src/commands');
-  assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'programar']);
+  assert.deepEqual(video.data.toJSON().options.map((option) => option.name), ['url', 'descripcion', 'spoiler', 'ver_juntos', 'programar']);
   assert.deepEqual(programar.data.toJSON().options.map((option) => [option.name, option.required]), [
     ['hora', true], ['texto', false], ['video', false], ['imagen', false], ['gif', false],
   ]);
