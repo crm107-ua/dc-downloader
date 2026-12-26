@@ -75,15 +75,58 @@ Recursos de Cloudflare (cuenta de `carlosrobles.es`):
 
 Los túneles y Workers que ya existían (`server-casa`, `server-off`) no se tocan.
 
-Para publicar el Worker tras un cambio, desde el VPS:
+Credenciales para publicar el Worker (en el `.env`):
 
-```bash
-node scripts/deploy-interactions-worker.js
-```
+| Variable | Local | VPS | Uso |
+|----------|:-----:|:---:|-----|
+| `CF_API_TOKEN` | ✅ | ✅ | Token limitado de Cloudflare: Workers Scripts, Workers KV Storage y Cloudflare Tunnel de la cuenta, y DNS de `carlosrobles.es`. Nunca en git |
+| `CF_ACCOUNT_ID` / `CF_KV_NAMESPACE_ID` | ✅ | ✅ | Cuenta y namespace `dc-downloader-pending` |
+| `INTERACTIONS_ORIGIN_URL` | ✅ | ✅ | `https://dc-bot.carlosrobles.es` (el túnel) |
+| `INTERACTIONS_SECRET` | ❌ | ✅ | Secreto compartido con el Worker |
+| `INTERACTIONS_WORKER_URL` / `CLOUDFLARED_TUNNEL_TOKEN` | ❌ | ✅ | Activan el receptor y el túnel |
 
-El script lee del `.env` `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `INTERACTIONS_ORIGIN_URL` (`https://dc-bot.carlosrobles.es`) e `INTERACTIONS_SECRET`. La clave pública la pide a Discord con el token del bot. El token de Cloudflare tiene permisos limitados: Workers Scripts, Workers KV Storage y Cloudflare Tunnel de la cuenta, y DNS de `carlosrobles.es`. Nunca entra en git.
+En local **no** van el secreto, la URL del Worker ni el token del túnel. Un bot local con ellos abriría otro conector del túnel `dc-downloader`, y Cloudflare le mandaría parte de los comandos de producción.
 
-En el `.env` local van solo las `CF_*` e `INTERACTIONS_ORIGIN_URL`. El secreto y el token del túnel quedan solo en el VPS: un bot local con ellos abriría otro conector del túnel y se quedaría con parte de los comandos de producción. Para publicar desde local, pasa `INTERACTIONS_SECRET` en el entorno.
+---
+
+## Actualizar el Worker
+
+El Worker **no** se actualiza al desplegar el bot ni al reiniciar `dc-downloader`. Publicar el Worker tampoco reinicia el bot. Son dos despliegues independientes.
+
+| Cambias… | Despliegue |
+|----------|------------|
+| `src/**` (receptor, cola, túnel, comandos) | Copia el código al VPS y `pm2 restart dc-downloader --update-env` |
+| `worker/interactions.mjs` (mensajes, límites, plazos, cola) | Copia `worker/` y el script al VPS y ejecuta `node scripts/deploy-interactions-worker.js` |
+| El contrato entre los dos (rutas, cabeceras, `{ acked }`, formato de la cola) | Los dos, en un orden en que el que se publica primero acepte el formato viejo y el nuevo |
+
+Contrato actual entre el Worker y el bot (ver los dos archivos):
+
+- `POST /interactions` al bot: cuerpo original de Discord, `x-signature-ed25519`, `x-signature-timestamp` y `x-origin-secret`. El bot responde `200 { acked }`, `503` si se está apagando o `401` si falla la autenticación.
+- `POST /drain` al bot: `x-origin-secret`, responde `202`.
+- `GET /pending` y `DELETE /pending/<clave>` al Worker: `Authorization: Bearer <INTERACTIONS_SECRET>`. Las claves son `p:<ms>:<id>` y los valores `{ queuedAt, interaction }`.
+
+Pasos para publicar un cambio del Worker:
+
+1. Edita `worker/interactions.mjs` y cubre el cambio en `scripts/test-interactions.js`.
+2. `node --test scripts/test-interactions.js` en local. El test carga el mismo archivo que se publica.
+3. Commit y push. Después copia al VPS `worker/` y `scripts/deploy-interactions-worker.js` (tarball de `HEAD`, igual que el resto del despliegue).
+4. En `/var/www/html/dc-downloader`:
+
+   ```bash
+   node scripts/deploy-interactions-worker.js
+   ```
+
+   El script lee del `.env` `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `INTERACTIONS_ORIGIN_URL` e `INTERACTIONS_SECRET`. Pide la clave pública a Discord con `DISCORD_BOT_TOKEN`. Imprime el `etag` publicado; si es igual al anterior, el código no cambió. Desde local funciona igual si pasas `INTERACTIONS_SECRET` en el entorno.
+5. Comprueba:
+   - Una petición sin firma a `$INTERACTIONS_WORKER_URL/interactions` devuelve `401`.
+   - `GET $INTERACTIONS_WORKER_URL/pending` con `Authorization: Bearer $INTERACTIONS_SECRET` devuelve `200 {"items":[…]}`.
+   - El siguiente comando real deja su `[audit]` en `pm2 logs dc-downloader`.
+6. Si algo falla, vuelve a la versión anterior de una de estas formas:
+   - En el panel de Cloudflare: Workers → `dc-downloader-interactions` → Deployments → Rollback.
+   - Copia el `worker/interactions.mjs` del commit anterior al VPS y repite el paso 4.
+   - Mientras tanto, si los comandos no funcionan, [desactiva el modo](#activar-y-desactivar).
+
+No publiques nunca encima de `server-off` ni toques el túnel `server-casa`. El nombre del Worker lo fija el script (`WORKER_NAME`, defecto `dc-downloader-interactions`).
 
 ## Activar y desactivar
 

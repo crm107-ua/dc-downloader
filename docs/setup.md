@@ -97,6 +97,7 @@ pm2 logs dc-downloader
 - Un solo proceso con el mismo token (no local + prod a la vez).
 - En `pm2 stop` / SIGTERM el bot drena la cola (~12 s). Con el Worker activo, cierra antes el túnel y el Worker guarda los comandos nuevos para el siguiente arranque; sin él, responde «Servidor apagado…».
 - Con el Worker activo, el túnel `dc-downloader` es un proceso hijo del bot: no hay otra app de PM2 que gestionar. Ver [Interacciones](interactions.md).
+- El Worker se publica aparte, con `node scripts/deploy-interactions-worker.js` en el VPS. Reiniciar el bot no lo actualiza. Ver [Actualizar el Worker](interactions.md#actualizar-el-worker).
 - Para recuperar publicaciones tras reiniciar el VPS, PM2 debe arrancar con el sistema y restaurar `dc-downloader`. Mantén sincronizado el reloj del sistema. El bot convierte los horarios con `Europe/Madrid`.
 
 ### Ruta de YouTube con cuenta

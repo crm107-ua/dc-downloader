@@ -272,7 +272,8 @@ Salida CLI en `temp/test-out/`.
 - Tras deploy: `pm2 restart dc-downloader` (re-registra commands al boot).
 - yt-dlp autocontenido en `bin/yt-dlp`, según `ecosystem.config.js`.
 - No tocar otros procesos PM2.
-- El túnel `dc-downloader` corre como hijo del bot (no es otra app PM2). El Worker se publica con `scripts/deploy-interactions-worker.js` ([docs/interactions.md](docs/interactions.md)).
+- El túnel `dc-downloader` corre como hijo del bot (no es otra app PM2).
+- **El Worker de Cloudflare es un despliegue aparte.** Si cambias `worker/interactions.mjs`, copia `worker/` al VPS y ejecuta allí `node scripts/deploy-interactions-worker.js`. Lee las credenciales del `.env` (`CF_*`, `INTERACTIONS_*`). Reiniciar `dc-downloader` no actualiza el Worker. Pasos, contrato y rollback en [docs/interactions.md](docs/interactions.md#actualizar-el-worker).
 - Un solo proceso con el mismo token.
 
 Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
@@ -293,6 +294,9 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - Bajar siempre la resolución máxima de YouTube (4K/AV1) para un adjunto de 10 MB: el encode en el VPS agota el tiempo y bloquea la cola.
 - Reintentar un encode que agotó el tiempo con presets más lentos (`medium`, dos pasadas).
 - Escribir en logs URLs firmadas completas o el token.
+- Dar por desplegado un cambio del Worker tras reiniciar el bot: el Worker solo cambia con `scripts/deploy-interactions-worker.js`.
+- Poner `INTERACTIONS_SECRET`, `INTERACTIONS_WORKER_URL` o `CLOUDFLARED_TUNNEL_TOKEN` en el `.env` local: el bot local abriría otro conector del túnel y recibiría comandos de producción.
+- Tocar el Worker `server-off` o el túnel `server-casa` de la cuenta: son de otros servicios.
 
 ---
 
@@ -308,6 +312,8 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - [ ] ¿`README` / `docs/*` / `USO` / `AGENTS` al día si cambió UX o arquitectura?
 - [ ] ¿Sin secretos en el diff?
 - [ ] ¿En prod solo se reinició `dc-downloader`?
+- [ ] ¿Si cambió `worker/interactions.mjs`, se publicó con `scripts/deploy-interactions-worker.js` y se comprobó (`401` sin firma, `/pending` con secreto)?
+- [ ] ¿Si cambió el contrato entre el Worker y el bot, el primero en publicarse acepta los dos formatos?
 
 ---
 
