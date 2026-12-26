@@ -104,6 +104,11 @@ function getConfig() {
       cloudflaredBin: process.env.CLOUDFLARED_BIN || 'cloudflared',
       seenFile: path.join(path.dirname(path.resolve(scheduleDir)), 'interactions-seen.json'),
     },
+    // Plain-language explanation of uncontrolled failures (src/services/errorExplainer.js).
+    errorExplainer: {
+      apiKey: String(process.env.OPENROUTER_API_KEY || '').trim(),
+      model: String(process.env.OPENROUTER_MODEL || '').trim() || undefined,
+    },
     klipyApiKey: process.env.KLIPY_API_KEY?.trim() || '',
     tempMaxAgeHours: Number.isFinite(tempMaxAgeHours) && tempMaxAgeHours > 0 ? tempMaxAgeHours : 24,
     // Long videos (> threshold) go to Cloudflare R2 at high quality (no 10 MB compress).

@@ -28,6 +28,7 @@ dc-downloader/
 │   ├── test-logging.js        # Formato de logs y líneas [audit]
 │   ├── test-photo-posts.js    # Publicaciones de fotos de TikTok (imagen o MP4 con música)
 │   ├── test-interactions.js   # Worker, receptor local, cola con el servidor apagado y túnel
+│   ├── test-error-explainer.js  # Fallos controlados y explicación con IA (fetch simulado)
 │   ├── deploy-interactions-worker.js  # Publica worker/interactions.mjs en Cloudflare
 │   ├── simulate-offline.js    # Modo prueba: un usuario ve el bot «apagado» sin pararlo
 │   ├── e2e-smoke.js
@@ -61,7 +62,8 @@ dc-downloader/
     │   ├── tempCleanup.js
     │   ├── interactionsServer.js  # Receptor de lo que reenvía el Worker
     │   ├── pendingInteractions.js # Peticiones guardadas con el servidor apagado
-    │   └── tunnel.js          # cloudflared como proceso hijo
+    │   ├── tunnel.js          # cloudflared como proceso hijo
+    │   └── errorExplainer.js  # Explicación de fallos no controlados (OpenRouter)
     └── utils/
         ├── scheduleTime.js
         ├── publication.js

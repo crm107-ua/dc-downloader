@@ -57,6 +57,8 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `TEMP_MAX_AGE_HOURS` | No | GC residuos locales | `24` |
 | `SCHEDULE_DIR` | No | Directorio persistente de publicaciones, fuera de `TEMP_DIR` y de rutas públicas | `~/.dc-downloader/scheduled` |
 | `KLIPY_API_KEY` | No | Clave de KLIPY autorizada para consultar sus GIF por slug desde el servidor | — |
+| `OPENROUTER_API_KEY` | No | Explica al usuario en una o dos frases los fallos no controlados. Ver [Arquitectura › Explicación de fallos](architecture.md#explicación-de-fallos) | — |
+| `OPENROUTER_MODEL` | No | Modelo de OpenRouter para esas explicaciones | `deepseek/deepseek-v4.1-flash-1214` |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
 | `YOUTUBE_COOKIES_FILE` | No | Cookies de una cuenta secundaria de YouTube. Solo se usan cuando fallan las rutas anónimas. Ver [Ruta de YouTube con cuenta](#ruta-de-youtube-con-cuenta) | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |
@@ -144,6 +146,7 @@ node --test scripts/test-encode-guard.js
 node --test scripts/test-logging.js
 node --test scripts/test-photo-posts.js
 node --test scripts/test-interactions.js
+node --test scripts/test-error-explainer.js
 npm run test:download -- tiktok-photo
 npm run test:e2e
 npm run test:e2e -- spotify_amor

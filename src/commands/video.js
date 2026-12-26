@@ -11,7 +11,7 @@ const { downloadAndPrepare, listMediaChoices } = require('../services/downloader
 const { enqueue } = require('../services/jobQueue');
 const { createProgressReporter } = require('../utils/progress');
 const { normalizeQualityMode } = require('../services/compressor');
-const { formatDownloadError } = require('../utils/downloadError');
+const { explainFailure } = require('../services/errorExplainer');
 const { createJobAudit } = require('../utils/audit');
 const { formatTimestamp } = require('../utils/logger');
 const { requester, authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
@@ -261,7 +261,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
     );
   } catch (err) {
     await progress.close();
-    const message = formatDownloadError(err && err.message ? err.message : err);
+    const message = await explainFailure(err, { provider: provider?.label, stage: audit.stage, audit });
     audit.fail('fallido', err, message);
     const content = `No se pudo descargar el media:\n${message}`;
     try {
@@ -317,9 +317,11 @@ async function execute(interaction, { scheduledPosts } = {}) {
     audit.succeed('enviado');
   } catch (err) {
     await progress.close();
-    const message = err && err.message ? err.message : 'Error al enviar el archivo.';
+    const message = await explainFailure(err || new Error('Error al enviar el archivo.'), {
+      provider: provider?.label, stage: audit.stage, audit,
+    });
     audit.fail('envio_fallido', err, message);
-    const errorText = `Descarga OK pero falló el envío:\n\`\`\`${message.slice(0, 1500)}\`\`\``;
+    const errorText = `Descarga OK pero falló el envío:\n${message.slice(0, 1500)}`;
     try {
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({ content: errorText });

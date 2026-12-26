@@ -9,6 +9,7 @@
 | Una petición guardada no se procesó | `[pending]` en los logs al arrancar; `INTERACTIONS_WORKER_URL`/`INTERACTIONS_SECRET`; caduca a las 24 h |
 | Solo a ti te sale «servidor apagado» | Modo de prueba activo: `node scripts/simulate-offline.js status` / `off <id>` |
 | Volver al modo sin Worker | Deja vacía la Interactions Endpoint URL de la app en Discord ([detalles](interactions.md#activar-y-desactivar)) |
+| Un error no controlado sale en texto técnico | Sin `OPENROUTER_API_KEY`, o el modelo no respondió: busca `[explicacion]` y `explicacion=fallback` en `pm2 logs dc-downloader`. Ver [Explicación de fallos](architecture.md#explicación-de-fallos) |
 | «Plataforma no soportada» | Host no registrado; tipografía del enlace |
 | Reddit/X pedían auth | Preferir fallbacks del provider; cookies solo si hace falta en el VPS |
 | Reddit **sin audio** | Debe usarse DASH/HLS (vídeo+audio); CMAF suele ser vídeo solo — ver `providers/reddit.js` |

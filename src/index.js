@@ -10,6 +10,7 @@ const { registerCommands, registerCommandsForGuild } = require('./register-comma
 const { snapshot: queueSnapshot } = require('./services/jobQueue');
 const { createScheduledPosts } = require('./services/scheduledPosts');
 const { createInteractionsServer } = require('./services/interactionsServer');
+const { explainFailure } = require('./services/errorExplainer');
 const { createPendingInteractions, createSeenStore, waitLabel } = require('./services/pendingInteractions');
 const { startTunnel } = require('./services/tunnel');
 const {
@@ -213,6 +214,9 @@ async function main() {
           content: 'Error interno al procesar el comando.',
         };
         if (interaction.deferred || interaction.replied) {
+          // The 3 s reply window is already covered, so there is time to explain it.
+          const explained = await explainFailure(err, { fallback: '' }).catch(() => '');
+          if (explained) payload.content = `Error interno al procesar el comando.\n${explained}`;
           await interaction.editReply(payload).catch(() => {});
         } else {
           await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});

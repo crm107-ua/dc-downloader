@@ -4,7 +4,7 @@ const { parseGifUrl, resolveGifLink } = require('../providers/gifLinks');
 const { enqueue } = require('../services/jobQueue');
 const { prepareUploadedMedia, validateUploadSize } = require('../services/uploadedMedia');
 const { createJobAudit } = require('../utils/audit');
-const { formatDownloadError } = require('../utils/downloadError');
+const { explainFailure } = require('../services/errorExplainer');
 const { formatTimestamp } = require('../utils/logger');
 const { createProgressReporter } = require('../utils/progress');
 const { requester } = require('../utils/publication');
@@ -105,7 +105,9 @@ async function execute(interaction, { scheduledPosts }) {
     }
   } catch (err) {
     await progress?.close();
-    const message = formatDownloadError(err.message);
+    const message = await explainFailure(err, {
+      provider: gifUrl && !attachments.length ? 'GIF' : 'archivo subido a Discord', stage: audit.stage, audit,
+    });
     audit.fail('fallido', err, message);
     await interaction.editReply({
       content: `No se pudo programar: ${message}`, embeds: [], components: [],

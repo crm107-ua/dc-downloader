@@ -123,6 +123,17 @@ Cada pasada escribe `[compress] pass … preset elapsedMs budgetMs status=ok|tim
 
 `audit.createJobAudit` escribe `<comando>.recibido` al empezar y una única línea al cerrar (`enviado`, `programado`, `fallido`, `envio_fallido`, `rechazado`). El pipeline rellena `audit.media` (`downloadAndPrepare`, `compressToLimit`, `prepareForHostedDelivery` y `prepareUploadedMedia` reciben `report`), así que un fallo conserva lo que ya se sabía. Formato y campos: [README › Logs y auditoría](../README.md#logs-y-auditoría).
 
+## Explicación de fallos
+
+`/video` y `/programar` clasifican cada error con `classifyDownloadError` (`utils/downloadError.js`):
+
+- **Controlado**: mensajes redactados para el usuario (bloqueos de YouTube, Instagram o TikTok, duración, tamaño, `ENCODE_TOO_SLOW`, `ATTACHMENT_TOO_LARGE`…). Se muestran tal cual.
+- **No controlado**: lo que llegaría como texto técnico (`yt-dlp no devolvió metadatos.`, un error de Discord al enviar, un fallo interno…). `services/errorExplainer.js` pide a un modelo barato de OpenRouter una explicación de una o dos frases en español: qué ha pasado y qué puede hacer el usuario. El modelo no arregla ni reintenta nada.
+
+El modelo recibe solo el proveedor, la etapa y el error limpio. Se quitan los enlaces, las rutas, los identificadores largos y los tokens, y nunca recibe datos del usuario. Si no hay `OPENROUTER_API_KEY`, el modelo no responde en 6 s o devuelve un error, se muestra el mensaje de siempre. Las explicaciones repetidas salen de una caché en memoria. La línea `[audit]` añade `explicacion=ia|fallback`, `modelo_ia` e `ia_ms`; el error técnico sigue en `[video] fallido … detalle:`.
+
+El error interno genérico de `index.js` también se explica cuando la respuesta ya estaba diferida. Si no hay explicación, se queda en «Error interno al procesar el comando.».
+
 ## Publicaciones programadas
 
 - `scheduleTime.js` convierte la próxima hora `HH:mm` de `Europe/Madrid` a una fecha UTC. La confirmación privada muestra la fecha y la hora. El horario que pasa durante el apagado mantiene su fecha original.

@@ -26,6 +26,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - En `/programar`, resuelve las páginas de GIF con `providers/gifLinks.js` y conserva el enlace directo al publicar después de la tarjeta de autor.
 - Con el servidor apagado, el Worker (`worker/interactions.mjs`) avisa y guarda `/video` y `/programar`. Al volver, el bot borra cada petición del Worker antes de ejecutarla y responde por canal o DM ([`docs/interactions.md`](docs/interactions.md)).
 - El Worker se publica aparte: tras cambiar `worker/interactions.mjs`, ejecuta `node scripts/deploy-interactions-worker.js` en el VPS. Lee `CF_*` e `INTERACTIONS_*` del `.env`. Reiniciar el bot no lo actualiza. No toques `server-off` ni `server-casa`. En el `.env` local no pongas el secreto ni el token del túnel.
+- Los fallos no controlados de `/video` y `/programar` se explican con un modelo barato de OpenRouter (`services/errorExplainer.js`): solo informa, no arregla. Al modelo nunca le llegan URLs, rutas, tokens ni datos del usuario. Si falla, se muestra el mensaje de siempre.
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).
 - Docs al día si cambia UX o arquitectura (`README` hub, `docs/*`, `USO`, `AGENTS`).

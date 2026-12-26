@@ -96,6 +96,7 @@ Cada job escribe una línea `[audit]` al recibirse y otra al terminar, en format
 | `tiempos` | Duración de cada etapa: `cola`, `metadatos`, `descarga`, `compresion`, `r2`, `discord` y `total` |
 | `estado` | `ok`, `rechazado` o `error` |
 | `etapa` · `error_codigo` · `error` | Solo en fallos: etapa, código (`ENCODE_TOO_SLOW`, `ETIMEDOUT`, código de salida…) y mensaje mostrado al usuario |
+| `explicacion` · `modelo_ia` · `ia_ms` | Solo en fallos no controlados: `ia` si el mensaje lo redactó el modelo ([Explicación de fallos](docs/architecture.md#explicación-de-fallos)) o `fallback` si se mostró el error limpio |
 
 Eventos: `video.recibido` · `video.en_cola` · `video.enviado` · `video.programado` · `video.fallido` · `video.envio_fallido` · `video.rechazado` · `programar.recibido` · `programar.en_cola` · `programar.programado` · `programar.fallido` · `programar.rechazado` · `programado.publicado` · `programado.reintento` · `comando.denegado` · `comando.no_disponible`.
 
