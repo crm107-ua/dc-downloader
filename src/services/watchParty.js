@@ -6,6 +6,10 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
 const DEFAULT_TIMEOUT_MS = 5000;
+const PRESENCE_DELAY_MS = 1500;
+const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
+const SNOWFLAKE = /^\d{17,20}$/;
+const MAX_TRACKED = 500;
 
 /** Discord attachment URLs carry their expiry as `ex` (hex Unix seconds). */
 function attachmentExpiry(url) {
@@ -44,10 +48,55 @@ function createWatchParty({ url, secret, fetchImpl = globalThis.fetch, timeoutMs
   return { enabled, createRoom };
 }
 
-function watchButtonRow(roomUrl) {
+/** «🍿 Ver juntos», or «🍿 Ver juntos · 3 viendo» while someone is in the room. */
+function watchButtonRow(roomUrl, viewers = 0) {
+  const label = viewers > 0 ? `Ver juntos · ${viewers} viendo` : 'Ver juntos';
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(roomUrl).setLabel('Ver juntos').setEmoji('🍿')
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(roomUrl).setLabel(label).setEmoji('🍿')
   );
+}
+
+/**
+ * Keeps the button label in step with the room. Updates for the same message are grouped
+ * for `delayMs` (people often join together; Discord limits message edits), and nothing is
+ * edited when the number did not change. An expired room loses its button.
+ */
+function createPresenceUpdater({ client, baseUrl, isAllowedGuild = () => true, delayMs = PRESENCE_DELAY_MS }) {
+  const waiting = new Map();
+  const shown = new Map();
+
+  async function flush(messageId) {
+    const update = waiting.get(messageId);
+    waiting.delete(messageId);
+    const value = update.expired ? 'cerrada' : update.viewers;
+    if (shown.get(messageId) === value) return;
+    try {
+      const channel = await client.channels.fetch(update.channelId);
+      if (!channel?.messages || !isAllowedGuild(channel.guildId)) return;
+      const components = update.expired ? [] : [watchButtonRow(`${baseUrl}/w/${update.room}`, update.viewers)];
+      await channel.messages.edit(messageId, { components });
+      shown.delete(messageId);
+      if (!update.expired) shown.set(messageId, value);
+      if (shown.size > MAX_TRACKED) shown.delete(shown.keys().next().value);
+      console.log(`[watch] botón actualizado viendo=${value}`);
+    } catch (err) {
+      console.warn(`[watch] no se pudo actualizar el botón (${err?.code || err?.name || 'error'})`);
+    }
+  }
+
+  /** Returns false (and ignores it) when the update is malformed. */
+  function handle(update) {
+    const viewers = Number(update?.viewers);
+    if (!ROOM_ID.test(update?.room) || !SNOWFLAKE.test(update?.channelId) || !SNOWFLAKE.test(update?.messageId)) return false;
+    if (!Number.isInteger(viewers) || viewers < 0 || viewers > 1000) return false;
+    const clean = { room: update.room, channelId: update.channelId, messageId: update.messageId, viewers, expired: update.expired === true };
+    const queued = waiting.has(clean.messageId);
+    waiting.set(clean.messageId, clean);
+    if (!queued) setTimeout(() => flush(clean.messageId), delayMs);
+    return true;
+  }
+
+  return { handle };
 }
 
 let shared;
@@ -79,6 +128,7 @@ async function offerWatchParty(message, { result, requesterName, avatarUrl, sour
       duration: result.durationSeconds,
       spoiler: Boolean(spoiler),
       expiresAt: result.delivery === 'r2' ? undefined : attachmentExpiry(videoUrl),
+      notify: message.id && message.channelId ? { channelId: message.channelId, messageId: message.id } : undefined,
     });
     if (!roomUrl) return false;
     await message.edit({ components: [watchButtonRow(roomUrl)] });
@@ -92,6 +142,7 @@ async function offerWatchParty(message, { result, requesterName, avatarUrl, sour
 
 module.exports = {
   attachmentExpiry,
+  createPresenceUpdater,
   createWatchParty,
   offerWatchParty,
   watchButtonRow,

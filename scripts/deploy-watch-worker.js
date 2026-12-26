@@ -6,6 +6,8 @@
  *
  * Reads .env: CF_API_TOKEN, CF_ACCOUNT_ID and WATCH_PARTY_SECRET (same value the bot uses).
  * Optional: WATCH_PARTY_HOSTNAME + CF_ZONE_ID to also serve it on a custom domain.
+ * The room reports how many people are watching to the bot at WATCH_PARTY_NOTIFY_URL
+ * (default: INTERACTIONS_ORIGIN_URL + /watch/presence, the tunnel to the bot).
  * Rooms live in the Durable Object class WatchRoom (SQLite storage, available on the free plan).
  * The first publish creates it (migration v1); later ones keep its data.
  */
@@ -37,6 +39,10 @@ async function main() {
   const secret = required('WATCH_PARTY_SECRET');
   if (secret.length < 32) throw new Error('WATCH_PARTY_SECRET debe tener al menos 32 caracteres');
 
+  const origin = String(process.env.INTERACTIONS_ORIGIN_URL || '').trim().replace(/\/+$/, '');
+  const notifyUrl = String(process.env.WATCH_PARTY_NOTIFY_URL || '').trim() || (origin ? `${origin}/watch/presence` : '');
+  if (notifyUrl && !/^https:\/\//.test(notifyUrl)) throw new Error('WATCH_PARTY_NOTIFY_URL debe ser https');
+
   const account = `${API}/accounts/${accountId}`;
   const scripts = await cf(`${account}/workers/scripts`, {}, token);
   if (!scripts.ok) throw new Error(`No se pudo listar los Workers (${scripts.status})`);
@@ -50,6 +56,7 @@ async function main() {
     bindings: [
       { type: 'durable_object_namespace', name: 'ROOMS', class_name: 'WatchRoom' },
       { type: 'secret_text', name: 'ORIGIN_SECRET', text: secret },
+      ...(notifyUrl ? [{ type: 'plain_text', name: 'NOTIFY_URL', text: notifyUrl }] : []),
     ],
     ...(migrated ? {} : { migrations: { new_tag: MIGRATION_TAG, new_sqlite_classes: ['WatchRoom'] } }),
   };
@@ -84,6 +91,7 @@ async function main() {
   }
 
   console.log(`Worker ${WORKER_NAME} publicado${migrated ? '' : ' (Durable Object creado)'}`);
+  console.log(notifyUrl ? `Contador de personas → ${notifyUrl}` : 'Sin NOTIFY_URL: el botón no mostrará cuántas personas hay');
   if (hostname) console.log(`Dominio: https://${hostname}`);
 }
 

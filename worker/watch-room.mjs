@@ -7,6 +7,10 @@
  *   POST /rooms           Bearer ORIGIN_SECRET · creates a room for a video the bot just posted
  *   GET  /w/<id>          the watch page (watch-page.html with the room injected)
  *   GET  /w/<id>/ws       WebSocket into the room
+ *
+ * When the room was created with `notify` (the Discord message that holds the button) and the
+ * Worker has NOTIFY_URL, every change in the number of people is POSTed to the bot
+ * (Bearer ORIGIN_SECRET), which updates the button label. On expiry it reports `expired`.
  */
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_VIEWERS = 50;
@@ -19,6 +23,8 @@ export const COLORS = ['#8b93ff', '#ff7a93', '#3ddc97', '#ffb547', '#4cc9f0', '#
 // [burst, refill per second] per socket
 const LIMITS = { control: [6, 2], chat: [5, 1], react: [10, 4] };
 const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
+const SNOWFLAKE = /^\d{17,20}$/;
+const NOTIFY_TIMEOUT_MS = 3000;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -68,6 +74,9 @@ export function sanitizeMeta(input, now) {
   const duration = Number(input.duration);
   const requested = Number(input.expiresAt);
   const expiresAt = Math.min(now + ROOM_TTL_MS, requested > now ? requested : Infinity);
+  const notify = SNOWFLAKE.test(input.notify?.channelId) && SNOWFLAKE.test(input.notify?.messageId)
+    ? { channelId: input.notify.channelId, messageId: input.notify.messageId }
+    : null;
   return {
     title: cleanText(input.title, 200) || 'Vídeo',
     provider: cleanText(input.provider, 40),
@@ -77,6 +86,7 @@ export function sanitizeMeta(input, now) {
     videoUrl,
     duration: duration > 0 && duration < 86400 ? duration : null,
     spoiler: input.spoiler === true,
+    notify,
     createdAt: now,
     expiresAt,
   };
@@ -137,7 +147,7 @@ export async function handleRequest(request, env, page, now = Date.now) {
     const id = randomId();
     const created = await roomStub(env, id).fetch('https://room/init', {
       method: 'POST',
-      body: JSON.stringify(meta),
+      body: JSON.stringify({ ...meta, id }),
     });
     if (!created.ok) return json({ error: 'room not created' }, 502);
     return json({ id, url: `${url.origin}/w/${id}`, expiresAt: meta.expiresAt }, 201);
@@ -163,11 +173,13 @@ export async function handleRequest(request, env, page, now = Date.now) {
 }
 
 export class WatchRoom {
-  constructor(ctx, env, now = Date.now) {
+  constructor(ctx, env, now = Date.now, fetchImpl = (...args) => fetch(...args)) {
     this.ctx = ctx;
     this.env = env;
     this.now = now;
+    this.fetchImpl = fetchImpl;
     this.limits = new WeakMap();
+    this.notified = 0;
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get('meta')) || null;
       this.playback = (await ctx.storage.get('playback')) || { playing: false, position: 0, at: now(), by: null };
@@ -192,7 +204,10 @@ export class WatchRoom {
       return json({ ok: true }, 201);
     }
     if (!this.live()) return json({ error: 'gone' }, 404);
-    if (pathname === '/meta') return json(this.meta);
+    if (pathname === '/meta') {
+      const { notify, ...meta } = this.meta;
+      return json(meta);
+    }
     if (pathname === '/ws') {
       if (this.ctx.getWebSockets().length >= MAX_VIEWERS) return json({ error: 'full' }, 429);
       const [client, server] = Object.values(new WebSocketPair());
@@ -316,7 +331,27 @@ export class WatchRoom {
     });
     // Reconnections (`resume`) update the list without announcing the person again.
     const event = first && !message.resume ? { kind: 'join', name, color } : null;
-    this.broadcast({ type: 'presence', viewers: this.viewers(), event }, ws);
+    const viewers = this.viewers();
+    this.broadcast({ type: 'presence', viewers, event }, ws);
+    return this.notifyPresence(viewers.length);
+  }
+
+  /** Tells the bot how many people are in the room, only when the number changes. */
+  async notifyPresence(count, expired = false) {
+    const target = this.meta?.notify;
+    if (!target || !this.env.NOTIFY_URL || !this.env.ORIGIN_SECRET) return;
+    if (!expired && count === this.notified) return;
+    this.notified = count;
+    try {
+      await this.fetchImpl(this.env.NOTIFY_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.env.ORIGIN_SECRET}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: this.meta.id, ...target, viewers: count, expired }),
+        signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+      });
+    } catch {
+      // Bot offline or slow: the label catches up with the next change.
+    }
   }
 
   async control(ws, who, message) {
@@ -362,6 +397,7 @@ export class WatchRoom {
       await this.ctx.storage.put('playback', this.playback);
     }
     this.broadcast({ type: 'presence', viewers: remaining, event: null }, ws);
+    await this.notifyPresence(remaining.length);
   }
 
   async webSocketClose(ws, code) {
@@ -378,6 +414,8 @@ export class WatchRoom {
   }
 
   async alarm() {
+    await this.ready;
+    await this.notifyPresence(0, true);
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.close(4404, 'expired');

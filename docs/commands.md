@@ -2,7 +2,7 @@
 
 | Comando | Descripción |
 |---------|-------------|
-| `/video url:<enlace> [descripcion] [spoiler] [programar:HH:mm]` | Prepara un vídeo para enviarlo al momento o a la hora indicada |
+| `/video url:<enlace> [descripcion] [spoiler] [ver_juntos] [programar:HH:mm]` | Prepara un vídeo para enviarlo al momento o a la hora indicada |
 | `/programar hora:HH:mm [texto] [video] [imagen] [gif]` | Programa una publicación con texto, adjuntos o un enlace de GIF |
 | `/help` | Ayuda ephemeral |
 
@@ -41,6 +41,15 @@ Fuente: `provider.resolveCaption` o metadatos yt-dlp. Se preservan saltos de lí
 |-------|----------------|
 | `True` | Media como spoiler Discord (`setSpoiler(true)` → `SPOILER_…`; R2: `\|\|url\|\|`) |
 | `False` / omitida | Visible al instante |
+
+---
+
+## `/video` — ver_juntos
+
+| Valor | Comportamiento |
+|-------|----------------|
+| `True` | Añade el botón **🍿 Ver juntos**: una sala web sincronizada con chat y reacciones. El botón muestra cuántas personas hay dentro ([Ver juntos](watch-party.md)). No aplica a los envíos con `programar` |
+| `False` / omitida | Sin botón |
 
 ---
 

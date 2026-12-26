@@ -156,7 +156,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Encode demasiado lento / timeout FFmpeg | Provider: `formatSort(budget)` para bajar una variante adecuada. `compressor.js`: `createPaceGuard` / `rescuePresetFor` | Subir timeouts o encadenar presets lentos (bloquean la cola) |
 | Logs / auditoría | `utils/audit.js` (campos), `utils/logger.js` (prefijo), `report` en downloader/compressor | `console.log` sueltos con datos de usuario o URLs firmadas |
 | Mensaje de un error nuevo | Si es para el usuario: mensaje en `downloadError.js` o regex/código en `USER_FACING`. Si no, lo explica `errorExplainer.js` | Enviar al modelo URLs, rutas, tokens o datos del usuario; dejar que el modelo arregle o reintente |
-| «Ver juntos» (sala, sincronización, chat, diseño) | `worker/watch-room.mjs`, `worker/watch-page.html` y publicar con `scripts/deploy-watch-worker.js`; botón en `services/watchParty.js` | Que un fallo de la sala impida publicar el vídeo; pintar chat o nombres con `innerHTML`; estilos o scripts inline sin nonce |
+| «Ver juntos» (sala, sincronización, chat, diseño, contador) | `worker/watch-room.mjs`, `worker/watch-page.html` y publicar con `scripts/deploy-watch-worker.js`; botón y contador en `services/watchParty.js` (`offerWatchParty`, `createPresenceUpdater`); ruta `/watch/presence` en `interactionsServer.js` | Que un fallo de la sala impida publicar el vídeo; pintar chat o nombres con `innerHTML`; estilos o scripts inline sin nonce |
 | Cambiar barra / textos UI | `utils/progress.js`, `commands/help.js` | — |
 | Opción slash nueva | `commands/video.js` (+ restart / `register`) | — |
 | Límite duración/tamaño | `.env` / `config.js` | Hardcodear en providers |
@@ -241,7 +241,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `TEMP_DIR` / `TEMP_MAX_AGE_HOURS` | Workspace + GC |
 | `SCHEDULE_DIR` | Datos programados persistentes fuera de TEMP_DIR |
 | `KLIPY_API_KEY` | Clave opcional autorizada para buscar GIF por slug desde el servidor |
-| `WATCH_PARTY_URL` / `WATCH_PARTY_SECRET` | Botón «🍿 Ver juntos»; el secreto es el mismo que el del Worker `dc-downloader-watch` |
+| `WATCH_PARTY_URL` / `WATCH_PARTY_SECRET` | Botón «🍿 Ver juntos» (`/video ver_juntos:True`) y su contador; el secreto es el mismo que el del Worker `dc-downloader-watch` |
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Explicación de fallos no controlados (por defecto `deepseek/deepseek-v4.1-flash-1214`) |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |

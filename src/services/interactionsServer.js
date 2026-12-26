@@ -73,6 +73,8 @@ function send(res, status, value) {
  *   isAvailable?: () => boolean,
  *   onAcked?: (interactionId: string) => void,
  *   onDrainRequest?: () => void,
+ *   watchSecret?: string,
+ *   onWatchPresence?: (update: object) => void,
  *   ackWaitMs?: number,
  *   now?: () => number,
  * }} options
@@ -86,6 +88,8 @@ function createInteractionsServer({
   isAvailable = () => true,
   onAcked = () => {},
   onDrainRequest = () => {},
+  watchSecret = '',
+  onWatchPresence = () => {},
   ackWaitMs = ACK_WAIT_MS,
   now = Date.now,
 }) {
@@ -112,6 +116,18 @@ function createInteractionsServer({
 
   const server = http.createServer(async (req, res) => {
     try {
+      // «Ver juntos» rooms report how many people are watching (worker/watch-room.mjs).
+      if (req.method === 'POST' && req.url === '/watch/presence') {
+        const auth = String(req.headers.authorization || '');
+        if (!watchSecret || !sameSecret(auth.startsWith('Bearer ') ? auth.slice(7) : '', watchSecret)) {
+          send(res, 401);
+          return;
+        }
+        const update = JSON.parse(await readBody(req));
+        send(res, 202);
+        onWatchPresence(update);
+        return;
+      }
       if (req.method !== 'POST' || !['/interactions', '/drain'].includes(req.url)) {
         send(res, 404);
         return;

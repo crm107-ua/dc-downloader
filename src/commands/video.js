@@ -47,6 +47,12 @@ const data = new SlashCommandBuilder()
       .setDescription('Envía el media como spoiler de Discord (contenido delicado)')
       .setRequired(false)
   )
+  .addBooleanOption((option) =>
+    option
+      .setName('ver_juntos')
+      .setDescription('Añade el botón 🍿 Ver juntos: una sala para verlo sincronizado con chat')
+      .setRequired(false)
+  )
   .addStringOption((option) =>
     option.setName('programar')
       .setDescription('Hora de envío (HH:mm), por ejemplo 20:30')
@@ -148,7 +154,10 @@ async function execute(interaction, { scheduledPosts } = {}) {
   const scheduledTime = interaction.options.getString('programar');
   const includeDescription = Boolean(interaction.options.getBoolean('descripcion'));
   const asSpoiler = Boolean(interaction.options.getBoolean('spoiler'));
-  const flags = { descripcion: includeDescription, spoiler: asSpoiler, programar: scheduledTime };
+  const watchTogether = Boolean(interaction.options.getBoolean('ver_juntos'));
+  const flags = {
+    descripcion: includeDescription, spoiler: asSpoiler, ver_juntos: watchTogether, programar: scheduledTime,
+  };
 
   let url;
   let dueAt;
@@ -316,7 +325,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
       mediaMessage = await channel.send({ files: [attachment] });
       console.log(`[video] attachment sent ${attachment.name} bytes=${result.sizeBytes || 0}`);
     }
-    const watching = await offerWatchParty(mediaMessage, {
+    const watching = watchTogether && await offerWatchParty(mediaMessage, {
       result,
       requesterName: author.name.replace(/ · 🔗$/, ''),
       avatarUrl: author.iconURL,

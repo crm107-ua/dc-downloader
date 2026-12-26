@@ -11,6 +11,7 @@ const { snapshot: queueSnapshot } = require('./services/jobQueue');
 const { createScheduledPosts } = require('./services/scheduledPosts');
 const { createInteractionsServer } = require('./services/interactionsServer');
 const { explainFailure } = require('./services/errorExplainer');
+const { createPresenceUpdater } = require('./services/watchParty');
 const { createPendingInteractions, createSeenStore, waitLabel } = require('./services/pendingInteractions');
 const { startTunnel } = require('./services/tunnel');
 const {
@@ -250,6 +251,12 @@ async function main() {
       isAvailable: () => !isBotUnavailable(),
       onAcked: (id) => seen.add(id),
       onDrainRequest: () => pending.drain(),
+      watchSecret: config.watchParty.enabled ? config.watchParty.secret : '',
+      onWatchPresence: createPresenceUpdater({
+        client: c,
+        baseUrl: config.watchParty.url,
+        isAllowedGuild: (guildId) => isGuildAllowed(guildId, config),
+      }).handle,
     });
     await interactions.listen();
     console.log(`[interactions] escuchando en 127.0.0.1:${port}`);

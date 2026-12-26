@@ -34,7 +34,7 @@ Recibe `/video url`, resuelve el proveedor, encola el job, comprueba duración *
 La compresión conserva la resolución y la orientación de la fuente disponible. Cuando un vídeo no cabe como adjunto a esa resolución, puede entregarse por R2 si está configurado.
 El modo `auto` intenta primero una sola pasada rápida y usa dos pasadas de respaldo cuando hace falta.
 
-Cada vídeo publicado lleva un botón **🍿 Ver juntos**. Abre una página donde todos ven el vídeo sincronizado, con chat y reacciones en directo. Si alguien pausa, se pausa para todos. Ver [Ver juntos](docs/watch-party.md).
+Con `ver_juntos:True`, el vídeo lleva un botón **🍿 Ver juntos**. Abre una página donde todos ven el vídeo sincronizado, con chat y reacciones en directo. Si alguien pausa, se pausa para todos. El botón muestra cuántas personas hay dentro. Ver [Ver juntos](docs/watch-party.md).
 
 Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` requiere una hora y al menos un contenido. Puedes combinar texto, vídeo, imagen y un enlace de GIF. En `gif` puedes pegar un enlace directo a un `.gif` o la página del GIF en KLIPY, GIPHY o Tenor. El bot busca la URL del GIF en esas páginas. Al publicar, la tarjeta de autor con el texto aparece antes de los archivos y del enlace directo. El bot te confirma la fecha y la hora y recupera los envíos pendientes al volver a conectarse.
 
@@ -98,7 +98,7 @@ Cada job escribe una línea `[audit]` al recibirse y otra al terminar, en format
 | `tiempos` | Duración de cada etapa: `cola`, `metadatos`, `descarga`, `compresion`, `r2`, `discord` y `total` |
 | `estado` | `ok`, `rechazado` o `error` |
 | `etapa` · `error_codigo` · `error` | Solo en fallos: etapa, código (`ENCODE_TOO_SLOW`, `ETIMEDOUT`, código de salida…) y mensaje mostrado al usuario |
-| `ver_juntos` | `si` cuando el vídeo lleva el botón «🍿 Ver juntos» |
+| `ver_juntos` | `si` cuando se creó la sala y el vídeo lleva el botón «🍿 Ver juntos». La petición aparece en `flags` |
 | `explicacion` · `modelo_ia` · `ia_ms` | Solo en fallos no controlados: `ia` si el mensaje lo redactó el modelo ([Explicación de fallos](docs/architecture.md#explicación-de-fallos)) o `fallback` si se mostró el error limpio |
 
 Eventos: `video.recibido` · `video.en_cola` · `video.enviado` · `video.programado` · `video.fallido` · `video.envio_fallido` · `video.rechazado` · `programar.recibido` · `programar.en_cola` · `programar.programado` · `programar.fallido` · `programar.rechazado` · `programado.publicado` · `programado.reintento` · `comando.denegado` · `comando.no_disponible`.

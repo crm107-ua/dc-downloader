@@ -104,6 +104,7 @@ Contrato actual entre el Worker y el bot (ver los dos archivos):
 
 - `POST /interactions` al bot: cuerpo original de Discord, `x-signature-ed25519`, `x-signature-timestamp` y `x-origin-secret`. El bot responde `200 { acked }`, `503` si se está apagando o `401` si falla la autenticación.
 - `POST /drain` al bot: `x-origin-secret`, responde `202`.
+- `POST /watch/presence` al bot: lo usa el Worker de [Ver juntos](watch-party.md#contador-de-personas-en-el-botón) con `Authorization: Bearer WATCH_PARTY_SECRET`, responde `202`.
 - `GET /pending` y `DELETE /pending/<clave>` al Worker: `Authorization: Bearer <INTERACTIONS_SECRET>`. Las claves son `p:<ms>:<id>` y los valores `{ queuedAt, interaction }`.
 - `PUT /simulate/<id>?minutes=N`, `DELETE /simulate/<id>` y `GET /simulate` al Worker, con el mismo secreto: [modo de prueba](#probar-sin-apagar-el-servidor).
 

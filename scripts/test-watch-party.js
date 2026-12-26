@@ -54,20 +54,21 @@ function fakeSocket() {
 }
 
 /** A Worker env whose ROOMS namespace runs real WatchRoom instances in memory. */
-async function setup() {
+async function setup({ notifyUrl, notifyFetch } = {}) {
   const { WatchRoom, handleRequest } = await worker();
   const clock = { now: 1_800_000_000_000 };
   const now = () => clock.now;
   const rooms = new Map();
   const env = {
     ORIGIN_SECRET: SECRET,
+    NOTIFY_URL: notifyUrl,
     ROOMS: {
       idFromName: (name) => name,
       get: (id) => ({
         fetch: (input, init) => {
           if (!rooms.has(id)) {
             const ctx = fakeCtx();
-            rooms.set(id, { ctx, room: new WatchRoom(ctx, env, now) });
+            rooms.set(id, { ctx, room: new WatchRoom(ctx, env, now, notifyFetch) });
           }
           return rooms.get(id).room.fetch(input instanceof Request ? input : new Request(input, init));
         },
@@ -350,4 +351,161 @@ test('photos, a disabled service or any failure leave the post without a button'
   assert.equal(message.edits.length, 0);
   const broken = { ...fakeMessage('https://cdn.discordapp.com/x.mp4'), edit: async () => { throw Object.assign(new Error('x'), { code: 50013 }); } };
   assert.equal(await offerWatchParty(broken, { result: VIDEO_RESULT }, enabled), false);
+});
+
+const CHANNEL = '123456789012345678';
+const MESSAGE = '223456789012345678';
+
+test('the room tells the bot how many people are watching, only when it changes', async () => {
+  const sent = [];
+  const notifyFetch = async (url, init) => { sent.push({ url, init, body: JSON.parse(init.body) }); return { ok: true }; };
+  const { create, join, call } = await setup({ notifyUrl: 'https://bot.example/watch/presence', notifyFetch });
+  const { room, json } = await create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
+  const ana = await join(room, 'Ana');
+  const luis = await join(room, 'Luis');
+  assert.deepEqual(sent.map((s) => s.body.viewers), [1, 2]);
+  assert.deepEqual(sent[0].body, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 1, expired: false });
+  assert.equal(sent[0].url, 'https://bot.example/watch/presence');
+  assert.equal(sent[0].init.headers.Authorization, `Bearer ${SECRET}`);
+
+  // Renaming on reconnect does not change the number: no call.
+  await room.webSocketMessage(luis, JSON.stringify({ type: 'join', name: 'Luis', resume: true }));
+  assert.equal(sent.length, 2);
+
+  luis.closed = true;
+  await room.webSocketClose(luis, 1001);
+  ana.closed = true;
+  await room.webSocketClose(ana, 1001);
+  assert.deepEqual(sent.map((s) => s.body.viewers), [1, 2, 1, 0]);
+
+  await room.alarm();
+  assert.deepEqual(sent.at(-1).body, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 0, expired: true });
+
+  // The page never sees where the button lives.
+  const { json: other } = await create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
+  const html = await (await call(`/w/${other.id}`)).text();
+  assert.ok(!html.includes(MESSAGE) && !html.includes('notify'));
+});
+
+test('no notifications without NOTIFY_URL, a target, or with a broken bot', async () => {
+  const sent = [];
+  const notifyFetch = async (url, init) => { sent.push(init); return { ok: true }; };
+  const quiet = await setup({ notifyFetch });
+  const a = await quiet.create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
+  await quiet.join(a.room, 'Ana');
+  const noTarget = await setup({ notifyUrl: 'https://bot.example/watch/presence', notifyFetch });
+  const b = await noTarget.create({ notify: { channelId: 'x', messageId: MESSAGE } });
+  assert.equal(b.ctx.data.get('meta').notify, null);
+  await noTarget.join(b.room, 'Ana');
+  assert.equal(sent.length, 0);
+
+  const failing = await setup({
+    notifyUrl: 'https://bot.example/watch/presence',
+    notifyFetch: async () => { throw new Error('offline'); },
+  });
+  const c = await failing.create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
+  const ana = await failing.join(c.room, 'Ana');
+  assert.ok(ana.last('welcome'), 'joining still works');
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function fakeClient({ guildId = '1', failWith } = {}) {
+  const edits = [];
+  const channel = {
+    guildId,
+    messages: {
+      async edit(id, payload) {
+        if (failWith) throw failWith;
+        edits.push({ id, payload: JSON.parse(JSON.stringify(payload)) });
+      },
+    },
+  };
+  return { edits, channels: { fetch: async () => channel } };
+}
+const ROOM = 'zP7BOthXSmy-ygksV56u_w';
+const update = (viewers, extra = {}) => ({ room: ROOM, channelId: CHANNEL, messageId: MESSAGE, viewers, expired: false, ...extra });
+const label = (edit) => edit.payload.components[0]?.components[0]?.label;
+
+test('the bot groups presence updates and shows the number next to «Ver juntos»', async () => {
+  const { createPresenceUpdater } = require('../src/services/watchParty');
+  const client = fakeClient();
+  const presence = createPresenceUpdater({ client, baseUrl: ORIGIN, delayMs: 20 });
+  presence.handle(update(1));
+  presence.handle(update(2));
+  presence.handle(update(3));
+  await sleep(60);
+  assert.equal(client.edits.length, 1);
+  assert.equal(label(client.edits[0]), 'Ver juntos · 3 viendo');
+  assert.equal(client.edits[0].payload.components[0].components[0].url, `${ORIGIN}/w/${ROOM}`);
+  assert.equal(client.edits[0].id, MESSAGE);
+
+  presence.handle(update(3));
+  await sleep(60);
+  assert.equal(client.edits.length, 1, 'same number: no edit');
+
+  presence.handle(update(0));
+  await sleep(60);
+  assert.equal(label(client.edits[1]), 'Ver juntos');
+
+  presence.handle(update(0, { expired: true }));
+  await sleep(60);
+  assert.deepEqual(client.edits[2].payload.components, []);
+});
+
+test('malformed, foreign-guild or failing presence updates change nothing', async () => {
+  const { createPresenceUpdater } = require('../src/services/watchParty');
+  const client = fakeClient();
+  const presence = createPresenceUpdater({ client, baseUrl: ORIGIN, delayMs: 10, isAllowedGuild: () => false });
+  assert.equal(presence.handle(update(1, { room: '../x' })), false);
+  assert.equal(presence.handle(update(-1)), false);
+  assert.equal(presence.handle(update(1, { messageId: 'abc' })), false);
+  assert.equal(presence.handle(update(1)), true);
+  await sleep(40);
+  assert.equal(client.edits.length, 0);
+
+  const broken = createPresenceUpdater({
+    client: fakeClient({ failWith: Object.assign(new Error('x'), { code: 10008 }) }), baseUrl: ORIGIN, delayMs: 10,
+  });
+  broken.handle(update(2));
+  await sleep(40);
+});
+
+test('the bot only accepts presence updates with the watch secret', async () => {
+  const crypto = require('node:crypto');
+  const { createInteractionsServer } = require('../src/services/interactionsServer');
+  const { publicKey } = crypto.generateKeyPairSync('ed25519');
+  const hex = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+  const received = [];
+  const server = createInteractionsServer({
+    client: { on() {}, off() {} }, publicKey: hex, secret: 'i'.repeat(40), port: 0,
+    watchSecret: SECRET, onWatchPresence: (u) => received.push(u),
+  });
+  const port = await server.listen();
+  const post = (auth) => fetch(`http://127.0.0.1:${port}/watch/presence`, {
+    method: 'POST', headers: auth ? { Authorization: auth } : {}, body: JSON.stringify(update(2)),
+  });
+  try {
+    assert.equal((await post()).status, 401);
+    assert.equal((await post('Bearer nope')).status, 401);
+    assert.equal((await post(`Bearer ${'i'.repeat(40)}`)).status, 401, 'the interactions secret is not enough');
+    assert.equal((await post(`Bearer ${SECRET}`)).status, 202);
+    assert.deepEqual(received, [update(2)]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('the room is created with the message that holds the button', async () => {
+  const calls = [];
+  const party = createWatchParty({
+    url: ORIGIN, secret: SECRET,
+    fetchImpl: async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return { ok: true, status: 201, json: async () => ({ url: `${ORIGIN}/w/abc` }) };
+    },
+  });
+  const message = { ...fakeMessage('https://cdn.discordapp.com/x.mp4'), id: MESSAGE, channelId: CHANNEL };
+  assert.equal(await offerWatchParty(message, { result: VIDEO_RESULT }, party), true);
+  assert.deepEqual(calls[0].notify, { channelId: CHANNEL, messageId: MESSAGE });
+  assert.equal(message.edits[0].components[0].components[0].label, 'Ver juntos');
 });

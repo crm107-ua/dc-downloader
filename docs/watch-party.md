@@ -1,10 +1,11 @@
 # Ver juntos
 
-Cada vídeo que publica `/video` lleva un botón **🍿 Ver juntos**. El botón abre `https://ver.carlosrobles.es/w/<sala>`, una página donde todos ven el vídeo a la vez:
+Con `/video … ver_juntos:True`, el vídeo publicado lleva un botón **🍿 Ver juntos**. Sin esa opción, o con `False`, no hay botón. El botón abre `https://ver.carlosrobles.es/w/<sala>`, una página donde todos ven el vídeo a la vez:
 
 - Cualquiera puede reproducir, pausar o saltar, y el cambio llega a todos con un aviso («Ana ha pausado en 3:12»).
 - Tiene chat y reacciones que flotan sobre el vídeo.
 - Quien entra tarde aparece en el punto exacto y ve el historial del chat.
+- Mientras haya alguien en la sala, el botón de Discord muestra cuántas personas hay («🍿 Ver juntos · 3 viendo»). Cuando no queda nadie vuelve a «🍿 Ver juntos», y al caducar la sala el botón desaparece.
 - Funciona en móvil y en escritorio. Atajos de teclado: espacio, ←/→ 5 s, M para silenciar y F para pantalla completa.
 
 Cada sala dura 24 h. Si el vídeo es un adjunto de Discord, dura menos cuando su enlace firmado caduca antes. Todo corre en el plan gratuito de Cloudflare.
@@ -29,6 +30,21 @@ navegador ─► GET /w/<id>     página (watch-page.html) con los datos de la s
 1. Después de enviar el vídeo, el bot pide una sala con la URL que se reproducirá: el adjunto de Discord o el MP4 público de R2 en los vídeos largos. Le pasa también el título, el proveedor, quién lo pidió, el enlace original, la duración y el spoiler.
 2. El Worker crea la sala en un Durable Object (`WatchRoom`, almacenamiento SQLite) y programa su borrado al caducar.
 3. El bot edita el mensaje y añade el botón. Si algo falla (sin configuración, timeout, error HTTP, permisos), el vídeo queda publicado sin botón y el log muestra `[watch] la sala no se creó (…)`.
+
+### Contador de personas en el botón
+
+```
+sala (Durable Object) ──POST {room, channelId, messageId, viewers, expired}──► NOTIFY_URL
+                         Bearer WATCH_PARTY_SECRET          (dc-bot.carlosrobles.es/watch/presence, túnel)
+                                                              ▼
+                         bot: interactionsServer → createPresenceUpdater → message.edit(botón)
+```
+
+- La sala guarda el canal y el mensaje del botón (`notify`). La página nunca los recibe.
+- Solo avisa cuando cambia el número de personas, y al caducar (`expired: true`).
+- El bot agrupa los avisos de un mismo mensaje durante 1,5 s y solo edita si el número cambió, así se respeta el límite de ediciones de Discord. Al caducar la sala quita el botón.
+- Si el bot está apagado, el aviso se pierde y la etiqueta se pone al día con el siguiente cambio. La sala sigue funcionando igual.
+- La ruta `/watch/presence` solo acepta `Authorization: Bearer WATCH_PARTY_SECRET`. El bot ignora avisos mal formados o de servidores fuera de la allowlist.
 
 ### Sincronización
 
@@ -73,6 +89,7 @@ navegador ─► GET /w/<id>     página (watch-page.html) con los datos de la s
 | `WATCH_PARTY_URL` | `.env` del bot | `https://ver.carlosrobles.es`. Vacía: sin botón |
 | `WATCH_PARTY_SECRET` | `.env` del bot y secreto del Worker | 32 caracteres o más. El mismo valor en los dos sitios |
 | `WATCH_PARTY_HOSTNAME` · `CF_ZONE_ID` | `.env` (solo para publicar) | Dominio propio del Worker |
+| `WATCH_PARTY_NOTIFY_URL` | `.env` (solo para publicar, opcional) | Dónde avisa la sala del número de personas. Por defecto, `INTERACTIONS_ORIGIN_URL` + `/watch/presence` |
 | `CF_API_TOKEN` · `CF_ACCOUNT_ID` | `.env` (solo para publicar) | Token con permisos de Workers Scripts |
 
 ## Actualizar el Worker
@@ -86,13 +103,15 @@ El Worker se despliega aparte. Reiniciar `dc-downloader` no lo actualiza.
 
 La primera publicación crea el Durable Object (migración `v1`). Las siguientes conservan las salas abiertas. Si cambias el formato de los mensajes, las páginas ya abiertas siguen con el código anterior hasta que se recargan: acepta los dos formatos durante un tiempo.
 
-**Desactivar:** deja vacía `WATCH_PARTY_URL` en el `.env` del VPS y reinicia `dc-downloader`. Los vídeos nuevos salen sin botón.
+**Desactivar:** deja vacía `WATCH_PARTY_URL` en el `.env` del VPS y reinicia `dc-downloader`. Los vídeos nuevos salen sin botón aunque se pida `ver_juntos:True`.
 
 ## Diagnóstico
 
 | Síntoma | Qué revisar |
 |---------|-------------|
-| El vídeo sale sin botón | `[watch]` en `pm2 logs dc-downloader`. `WATCH_PARTY_URL`/`WATCH_PARTY_SECRET` en el `.env`. Que el secreto coincida con el del Worker (si no, el log muestra `HTTP 401`) |
+| El botón no muestra cuántas personas hay | `[watch] botón actualizado` en los logs. Que el Worker tenga `NOTIFY_URL` (lo imprime `deploy-watch-worker.js`) y que el túnel esté conectado |
+| El vídeo sale sin botón | ¿Se pidió `ver_juntos:True`? |
+| El vídeo sale sin botón con `ver_juntos:True` | `[watch]` en `pm2 logs dc-downloader`. `WATCH_PARTY_URL`/`WATCH_PARTY_SECRET` en el `.env`. Que el secreto coincida con el del Worker (si no, el log muestra `HTTP 401`) |
 | «No se puede cargar el vídeo» | El enlace del adjunto de Discord caducó o R2 borró el archivo por el límite de almacenamiento |
 | «Esta sala ya no está disponible» | Pasaron 24 h, o el enlace del adjunto caducó antes |
 | «Toca para unirte a la reproducción» | El navegador bloqueó la reproducción automática. Un toque basta |
