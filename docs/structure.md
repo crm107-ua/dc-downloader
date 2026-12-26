@@ -17,6 +17,7 @@ dc-downloader/
 │   ├── setup.md
 │   ├── commands.md
 │   ├── troubleshooting.md
+│   ├── interactions.md       # Worker de Cloudflare con el servidor apagado
 │   └── structure.md          # este archivo
 ├── scripts/
 │   ├── test-download.js       # Descargas reales por fixture (`heavy` = casos 4K/AV1)
@@ -26,10 +27,14 @@ dc-downloader/
 │   ├── test-encode-guard.js   # Límite de tiempo y rescate de FFmpeg
 │   ├── test-logging.js        # Formato de logs y líneas [audit]
 │   ├── test-photo-posts.js    # Publicaciones de fotos de TikTok (imagen o MP4 con música)
+│   ├── test-interactions.js   # Worker, receptor local, cola con el servidor apagado y túnel
+│   ├── deploy-interactions-worker.js  # Publica worker/interactions.mjs en Cloudflare
 │   ├── e2e-smoke.js
 │   ├── ensure-bins.js
 │   ├── verify-bins.js
 │   └── slim-node-modules.js
+├── worker/
+│   └── interactions.mjs      # Worker de Cloudflare (Interactions Endpoint)
 └── src/
     ├── index.js              # Entrada del bot
     ├── register-commands.js  # Slash commands por guild
@@ -52,7 +57,10 @@ dc-downloader/
     │   ├── compressor.js
     │   ├── r2Storage.js
     │   ├── jobQueue.js
-    │   └── tempCleanup.js
+    │   ├── tempCleanup.js
+    │   ├── interactionsServer.js  # Receptor de lo que reenvía el Worker
+    │   ├── pendingInteractions.js # Peticiones guardadas con el servidor apagado
+    │   └── tunnel.js          # cloudflared como proceso hijo
     └── utils/
         ├── scheduleTime.js
         ├── publication.js

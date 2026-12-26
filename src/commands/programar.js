@@ -49,7 +49,7 @@ async function execute(interaction, { scheduledPosts }) {
   let dueAt;
   let gifUrl;
   try {
-    dueAt = nextMadridTime(interaction.options.getString('hora', true));
+    dueAt = nextMadridTime(interaction.options.getString('hora', true), interaction.createdTimestamp);
     gifUrl = parseGifUrl(interaction.options.getString('gif'));
     if (!text && !attachments.length && !gifUrl) {
       throw new Error('Añade texto, un adjunto o un enlace de GIF en `gif` para programar la publicación.');

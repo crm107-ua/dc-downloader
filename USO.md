@@ -10,6 +10,10 @@ Guía corta para Discord. Detalle técnico: [`README.md`](README.md) → [`docs/
 /help
 ```
 
+## Si el servidor está apagado
+
+El bot te avisa en privado. Si lanzas `/video` o `/programar`, guarda la petición durante 24 h y la procesa sola en cuanto vuelve a encenderse. El resultado sale en el mismo canal y los avisos privados te llegan por mensaje directo. Puedes tener hasta 3 peticiones guardadas.
+
 ## Publicar más tarde
 
 Usa una hora de 24 horas como `20:30`. El bot publica en este canal a la hora indicada. Si la hora ya pasó, se guarda para el día siguiente. Al terminar la preparación, el bot confirma el día y la hora en privado. Si el bot está apagado a esa hora, publica lo pendiente cuando vuelve a conectarse.

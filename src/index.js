@@ -4,17 +4,21 @@ const { installConsoleFormatting, withRequestContext } = require('./utils/logger
 
 installConsoleFormatting();
 
-const { Client, Events, GatewayIntentBits, ActivityType, MessageFlags } = require('discord.js');
+const { Client, Events, GatewayIntentBits, ActivityType, MessageFlags, Routes } = require('discord.js');
 const { getConfig, isGuildAllowed, isGuildAllowlistEnabled } = require('./config');
 const { registerCommands, registerCommandsForGuild } = require('./register-commands');
 const { snapshot: queueSnapshot } = require('./services/jobQueue');
 const { createScheduledPosts } = require('./services/scheduledPosts');
+const { createInteractionsServer } = require('./services/interactionsServer');
+const { createPendingInteractions, createSeenStore, waitLabel } = require('./services/pendingInteractions');
+const { startTunnel } = require('./services/tunnel');
 const {
   isBotUnavailable,
   getOfflineMessage,
   markShuttingDown,
 } = require('./utils/botAvailability');
 const { auditInteraction } = require('./utils/audit');
+const { formatTimestamp } = require('./utils/logger');
 const commands = require('./commands');
 
 const DENIED_MSG =
@@ -78,12 +82,17 @@ async function main() {
     intents: [GatewayIntentBits.Guilds],
   });
   const scheduledPosts = createScheduledPosts(client, config);
+  let interactions = null;
+  let tunnel = null;
 
   let exitStarted = false;
   async function gracefulExit(signal) {
     if (exitStarted) return;
     exitStarted = true;
     markShuttingDown(signal);
+    // From now on the Worker saves new commands for the next boot.
+    tunnel?.stop();
+    interactions?.close().catch(() => {});
     let schedulerDrained = false;
     scheduledPosts.stop().finally(() => { schedulerDrained = true; });
 
@@ -123,6 +132,11 @@ async function main() {
     scheduledPosts.start().catch((err) => {
       console.error('[schedule] no se pudo abrir la cola persistente:', err.message);
     });
+    if (config.interactions.enabled && !isBotUnavailable()) {
+      startInteractions(c).catch((err) => {
+        console.error('[interactions] no se pudo activar la recepción por el Worker:', err.message || err);
+      });
+    }
 
     if (isBotUnavailable()) {
       try {
@@ -161,7 +175,7 @@ async function main() {
     }
   });
 
-  client.on(Events.InteractionCreate, async (interaction) => {
+  async function handleCommand(interaction, replay) {
     if (!interaction.isChatInputCommand()) return;
 
     if (isBotUnavailable()) {
@@ -183,6 +197,12 @@ async function main() {
 
     const command = commands[interaction.commandName];
     if (!command) return;
+    if (replay) {
+      auditInteraction('INFO', 'comando.reanudado', interaction, {
+        guardado: formatTimestamp(new Date(replay.queuedAt)),
+        espera: waitLabel(Date.now() - replay.queuedAt),
+      });
+    }
 
     await withRequestContext({ req: interaction.id, user: interaction.user?.username }, async () => {
       try {
@@ -199,7 +219,40 @@ async function main() {
         }
       }
     });
+  }
+
+  client.on(Events.InteractionCreate, (interaction) => {
+    handleCommand(interaction).catch((err) => console.error('[interactions] error:', err));
   });
+
+  /** Commands through the Cloudflare Worker + tunnel, and the requests saved while off. */
+  async function startInteractions(c) {
+    const { secret, workerUrl, port, tunnelToken, cloudflaredBin, seenFile } = config.interactions;
+    const app = await c.rest.get(Routes.currentApplication());
+    const seen = createSeenStore(seenFile);
+    const pending = createPendingInteractions({
+      client: c,
+      workerUrl,
+      secret,
+      seen,
+      isAvailable: () => !isBotUnavailable(),
+      dispatch: (interaction, replay) => handleCommand(interaction, replay),
+    });
+    interactions = createInteractionsServer({
+      client: c,
+      publicKey: app.verify_key,
+      secret,
+      port,
+      isAvailable: () => !isBotUnavailable(),
+      onAcked: (id) => seen.add(id),
+      onDrainRequest: () => pending.drain(),
+    });
+    await interactions.listen();
+    console.log(`[interactions] escuchando en 127.0.0.1:${port}`);
+    if (tunnelToken) tunnel = startTunnel({ token: tunnelToken, bin: cloudflaredBin });
+    else console.warn('[interactions] CLOUDFLARED_TUNNEL_TOKEN vacío: el túnel lo gestiona otro proceso');
+    await pending.drain();
+  }
 
   await client.login(config.token);
 }

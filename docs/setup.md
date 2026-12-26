@@ -46,6 +46,9 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `DISCORD_CLIENT_ID` | Sí | Application ID | — |
 | `DISCORD_ALLOWED_GUILD_IDS` | No | IDs permitidos (coma). Vacío = todos | *(vacío)* |
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | No | `1` → «Servidor apagado, prueba más tarde.» | `0` |
+| `INTERACTIONS_SECRET` / `INTERACTIONS_WORKER_URL` | No | Comandos por el Worker de Cloudflare, que avisa y guarda peticiones con el servidor apagado. Ver [Interacciones](interactions.md) | — |
+| `INTERACTIONS_PORT` | No | Puerto local del receptor (solo `127.0.0.1`) | `8793` |
+| `CLOUDFLARED_TUNNEL_TOKEN` / `CLOUDFLARED_BIN` | No | Token y ruta del túnel `dc-downloader` que arranca el bot | — / `cloudflared` |
 | `MAX_DURATION_SECONDS` | No | Tope pre-download | `1800` |
 | `MAX_FILE_SIZE_MB` | No | Tope adjunto / encode | `10` |
 | `MAX_UPLOAD_VIDEO_MB` | No | Tamaño máximo antes de descargar o comprimir un vídeo de la galería en `/programar` | `200` |
@@ -91,7 +94,8 @@ pm2 logs dc-downloader
 - Tras deploy de JS: `pm2 restart dc-downloader` (re-registra commands al boot).
 - **No** reiniciar ni parar otros procesos PM2 del mismo host.
 - Un solo proceso con el mismo token (no local + prod a la vez).
-- En `pm2 stop` / SIGTERM el bot drena la cola (~12 s) y responde «Servidor apagado…» a comandos nuevos.
+- En `pm2 stop` / SIGTERM el bot drena la cola (~12 s). Con el Worker activo, cierra antes el túnel y el Worker guarda los comandos nuevos para el siguiente arranque; sin él, responde «Servidor apagado…».
+- Con el Worker activo, el túnel `dc-downloader` es un proceso hijo del bot: no hay otra app de PM2 que gestionar. Ver [Interacciones](interactions.md).
 - Para recuperar publicaciones tras reiniciar el VPS, PM2 debe arrancar con el sistema y restaurar `dc-downloader`. Mantén sincronizado el reloj del sistema. El bot convierte los horarios con `Europe/Madrid`.
 
 ### Ruta de YouTube con cuenta
@@ -137,6 +141,7 @@ node --test scripts/test-scheduled-posts.js
 node --test scripts/test-encode-guard.js
 node --test scripts/test-logging.js
 node --test scripts/test-photo-posts.js
+node --test scripts/test-interactions.js
 npm run test:download -- tiktok-photo
 npm run test:e2e
 npm run test:e2e -- spotify_amor

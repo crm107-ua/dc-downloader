@@ -153,7 +153,7 @@ async function execute(interaction, { scheduledPosts } = {}) {
   let dueAt;
   try {
     url = parseAllowedUrl(rawUrl);
-    if (scheduledTime != null) dueAt = nextMadridTime(scheduledTime);
+    if (scheduledTime != null) dueAt = nextMadridTime(scheduledTime, interaction.createdTimestamp);
   } catch (err) {
     createJobAudit({ command: 'video', interaction, url: rawUrl, flags }).reject('entrada_invalida', err.message);
     await interaction.reply({ content: err.message, flags: MessageFlags.Ephemeral });

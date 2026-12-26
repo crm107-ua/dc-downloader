@@ -24,6 +24,7 @@ Documentación humana (hub): [`README.md`](README.md) · uso corto: [`USO.md`](U
 - `/video` y `/programar` usan `auto`. Guarda los envíos programados en `SCHEDULE_DIR`, fuera del barrido de temporales. Al entregarlos, envía primero la tarjeta de autor y guarda su estado antes de enviar los adjuntos o enlaces.
 - En `/programar`, valida el tope de vídeo de galería antes de descargar, borra el original después de comprimir y retira los adjuntos preparados tras el envío.
 - En `/programar`, resuelve las páginas de GIF con `providers/gifLinks.js` y conserva el enlace directo al publicar después de la tarjeta de autor.
+- Con el servidor apagado, el Worker (`worker/interactions.mjs`) avisa y guarda `/video` y `/programar`. Al volver, el bot borra cada petición del Worker antes de ejecutarla y responde por canal o DM ([`docs/interactions.md`](docs/interactions.md)).
 - Sin secretos en git (`.env`, cookies, tokens).
 - En el VPS: reiniciar **solo** `dc-downloader` (PM2).
 - Docs al día si cambia UX o arquitectura (`README` hub, `docs/*`, `USO`, `AGENTS`).

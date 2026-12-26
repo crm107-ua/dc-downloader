@@ -70,6 +70,10 @@ function getConfig() {
     offlineRaw === '1' || offlineRaw === 'true' || offlineRaw === 'yes' || offlineRaw === 'on';
 
   const youtubeCookies = optionalFile(process.env.YOUTUBE_COOKIES_FILE);
+  const scheduleDir = process.env.SCHEDULE_DIR || path.join(os.homedir(), '.dc-downloader', 'scheduled');
+  const interactionsSecret = String(process.env.INTERACTIONS_SECRET || '').trim();
+  const interactionsWorkerUrl = String(process.env.INTERACTIONS_WORKER_URL || '').trim().replace(/\/+$/, '');
+  const interactionsPort = Number(process.env.INTERACTIONS_PORT || 8793);
 
   return {
     token: process.env.DISCORD_BOT_TOKEN,
@@ -89,7 +93,17 @@ function getConfig() {
       ? maxUploadVideoBytes
       : 200 * 1024 * 1024,
     tempDir,
-    scheduleDir: process.env.SCHEDULE_DIR || path.join(os.homedir(), '.dc-downloader', 'scheduled'),
+    scheduleDir,
+    // Commands arrive through the Cloudflare Worker when both are set (see docs/interactions.md).
+    interactions: {
+      enabled: interactionsSecret.length >= 32 && /^https:\/\//.test(interactionsWorkerUrl),
+      secret: interactionsSecret,
+      workerUrl: interactionsWorkerUrl,
+      port: Number.isInteger(interactionsPort) && interactionsPort > 0 ? interactionsPort : 8793,
+      tunnelToken: String(process.env.CLOUDFLARED_TUNNEL_TOKEN || '').trim(),
+      cloudflaredBin: process.env.CLOUDFLARED_BIN || 'cloudflared',
+      seenFile: path.join(path.dirname(path.resolve(scheduleDir)), 'interactions-seen.json'),
+    },
     klipyApiKey: process.env.KLIPY_API_KEY?.trim() || '',
     tempMaxAgeHours: Number.isFinite(tempMaxAgeHours) && tempMaxAgeHours > 0 ? tempMaxAgeHours : 24,
     // Long videos (> threshold) go to Cloudflare R2 at high quality (no 10 MB compress).

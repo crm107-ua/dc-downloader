@@ -83,6 +83,9 @@ src/
     scheduledPosts.js      # Publicaciones persistentes y recuperación
     uploadedMedia.js       # Adjuntos Discord → compresor compartido
     tempCleanup.js         # Barrido TEMP_DIR + presupuesto R2
+    interactionsServer.js  # Receptor local de lo que reenvía el Worker (túnel)
+    pendingInteractions.js # Peticiones guardadas con el servidor apagado → canal/DM al volver
+    tunnel.js              # cloudflared como proceso hijo
 
   utils/
     progress.js            # Embed progreso + heartbeat + UI cola
@@ -105,6 +108,7 @@ src/
 | ¿Dónde se pinta el %? | `src/utils/progress.js` |
 | ¿Dónde se leen límites? | `src/config.js` ← env |
 | ¿Dónde se registra quién pidió qué y cómo acabó? | `src/utils/audit.js` (líneas `[audit]`) |
+| ¿Qué pasa si el servidor está apagado? | `worker/interactions.mjs` + `src/services/pendingInteractions.js` ([docs/interactions.md](docs/interactions.md)) |
 
 ---
 
@@ -235,6 +239,8 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
 | `YOUTUBE_COOKIES_FILE` | Cuenta secundaria de YouTube, solo como última ruta tras «not a bot» |
 | `BOT_OFFLINE` / `MAINTENANCE_MODE` | Apagado lógico |
+| `INTERACTIONS_SECRET` / `INTERACTIONS_WORKER_URL` / `INTERACTIONS_PORT` | Comandos por el Worker de Cloudflare |
+| `CLOUDFLARED_TUNNEL_TOKEN` / `CLOUDFLARED_BIN` | Túnel `dc-downloader` (hijo del bot) |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | Binarios explícitos |
 
 Nunca imprimir el token. No subir `.env`.  
@@ -251,7 +257,7 @@ npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
 npm run test:download -- heavy
-node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js scripts/test-photo-posts.js
+node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js scripts/test-photo-posts.js scripts/test-interactions.js
 npm run test:e2e
 npm run verify:bins
 ```
@@ -266,6 +272,7 @@ Salida CLI en `temp/test-out/`.
 - Tras deploy: `pm2 restart dc-downloader` (re-registra commands al boot).
 - yt-dlp autocontenido en `bin/yt-dlp`, según `ecosystem.config.js`.
 - No tocar otros procesos PM2.
+- El túnel `dc-downloader` corre como hijo del bot (no es otra app PM2). El Worker se publica con `scripts/deploy-interactions-worker.js` ([docs/interactions.md](docs/interactions.md)).
 - Un solo proceso con el mismo token.
 
 Más: [`docs/setup.md`](docs/setup.md#producción-pm2).

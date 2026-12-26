@@ -121,6 +121,7 @@ grep '\[audit\].* ruta=' ~/.pm2/logs/dc-downloader-out.log | grep -v ' ruta=defa
 | [`docs/providers.md`](docs/providers.md) | Contrato y plataformas |
 | [`docs/setup.md`](docs/setup.md) | Env, allowlist, PM2, tests |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Síntomas frecuentes |
+| [`docs/interactions.md`](docs/interactions.md) | Worker de Cloudflare: aviso y cola de peticiones con el servidor apagado |
 | [`docs/structure.md`](docs/structure.md) | Árbol del repo |
 | [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md) | Guías para agentes / IAs |
 

@@ -14,6 +14,7 @@ Usuario Discord
       ▼
 ┌─────────────────┐
 │  index.js       │  guard de guild · slash commands · BOT_OFFLINE
+│                 │  (vía Worker + túnel si está activo; ver interactions.md)
 └────────┬────────┘
          ▼
 ┌─────────────────┐
@@ -47,6 +48,10 @@ Usuario Discord
 | Capa | Responsabilidad |
 |------|-----------------|
 | `src/index.js` | Cliente Discord, allowlist, `InteractionCreate`, apagado limpio |
+| `worker/interactions.mjs` | Worker de Cloudflare: recibe los comandos, los reenvía al bot y, si está apagado, avisa y guarda `/video` y `/programar` |
+| `src/services/interactionsServer.js` | Receptor local de lo que reenvía el Worker por el túnel |
+| `src/services/pendingInteractions.js` | Peticiones guardadas con el servidor apagado: se procesan al volver (canal o DM) |
+| `src/services/tunnel.js` | `cloudflared` como proceso hijo del bot |
 | `src/commands/` | UX de slash commands (`/video`, `/help`) |
 | `src/providers/` | Todo lo específico de cada sitio |
 | `src/services/downloader.js` | Pipeline agnóstico al proveedor |
