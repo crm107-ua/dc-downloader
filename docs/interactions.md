@@ -75,15 +75,15 @@ Recursos de Cloudflare (cuenta de `carlosrobles.es`):
 
 Los túneles y Workers que ya existían (`server-casa`, `server-off`) no se tocan.
 
-Para publicar el Worker tras un cambio:
+Para publicar el Worker tras un cambio, desde el VPS:
 
 ```bash
-CF_API_TOKEN=… CF_ACCOUNT_ID=… CF_KV_NAMESPACE_ID=… \
-INTERACTIONS_ORIGIN_URL=https://dc-bot.carlosrobles.es INTERACTIONS_SECRET=… \
-DISCORD_PUBLIC_KEY=<verify_key de la app> node scripts/deploy-interactions-worker.js
+node scripts/deploy-interactions-worker.js
 ```
 
-El token de Cloudflare necesita Workers Scripts:Edit, y para crear recursos también Workers KV Storage, Cloudflare Tunnel y DNS de la zona. Nunca entra en git.
+El script lee del `.env` `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `INTERACTIONS_ORIGIN_URL` (`https://dc-bot.carlosrobles.es`) e `INTERACTIONS_SECRET`. La clave pública la pide a Discord con el token del bot. El token de Cloudflare tiene permisos limitados: Workers Scripts, Workers KV Storage y Cloudflare Tunnel de la cuenta, y DNS de `carlosrobles.es`. Nunca entra en git.
+
+En el `.env` local van solo las `CF_*` e `INTERACTIONS_ORIGIN_URL`. El secreto y el token del túnel quedan solo en el VPS: un bot local con ellos abriría otro conector del túnel y se quedaría con parte de los comandos de producción. Para publicar desde local, pasa `INTERACTIONS_SECRET` en el entorno.
 
 ## Activar y desactivar
 

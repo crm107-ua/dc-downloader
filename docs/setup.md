@@ -49,6 +49,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `INTERACTIONS_SECRET` / `INTERACTIONS_WORKER_URL` | No | Comandos por el Worker de Cloudflare, que avisa y guarda peticiones con el servidor apagado. Ver [Interacciones](interactions.md) | — |
 | `INTERACTIONS_PORT` | No | Puerto local del receptor (solo `127.0.0.1`) | `8793` |
 | `CLOUDFLARED_TUNNEL_TOKEN` / `CLOUDFLARED_BIN` | No | Token y ruta del túnel `dc-downloader` que arranca el bot | — / `cloudflared` |
+| `CF_API_TOKEN` / `CF_ACCOUNT_ID` / `CF_KV_NAMESPACE_ID` / `INTERACTIONS_ORIGIN_URL` | No | Solo para publicar el Worker con `scripts/deploy-interactions-worker.js` | — |
 | `MAX_DURATION_SECONDS` | No | Tope pre-download | `1800` |
 | `MAX_FILE_SIZE_MB` | No | Tope adjunto / encode | `10` |
 | `MAX_UPLOAD_VIDEO_MB` | No | Tamaño máximo antes de descargar o comprimir un vídeo de la galería en `/programar` | `200` |
