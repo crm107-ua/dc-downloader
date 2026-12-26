@@ -24,15 +24,13 @@ const PREFIX = 'p:';
 const SIMULATE_PREFIX = 'simulate:';
 export const SIMULATE_MAX_MINUTES = 60;
 
-const OFF = '🔴 **El servidor está apagado ahora mismo.**';
+const OFF = '🔴 **Servidor apagado.**';
 export const MESSAGES = {
-  queued: (name) => `${OFF}\nHe guardado tu \`/${name}\`: se procesará sola en cuanto vuelva a encenderse. `
-    + 'Lo que deba salir en el canal saldrá aquí y los avisos privados te llegarán por mensaje directo. '
-    + 'La petición se guarda 24 h.',
-  userFull: `${OFF}\nYa tienes ${MAX_PENDING_PER_USER} peticiones guardadas. Espera a que vuelva para enviar más.`,
-  queueFull: `${OFF}\nLa cola de peticiones guardadas está llena. Vuelve a intentarlo cuando se encienda.`,
-  offline: `${OFF}\nVuelve a intentarlo más tarde.`,
-  notAcked: '⚠️ El bot no pudo atender esta acción. Vuelve a intentarlo.',
+  queued: (name) => `${OFF} Tu \`/${name}\` queda guardado y se procesará en cuanto vuelva (máx. 24 h).`,
+  userFull: `${OFF} Ya tienes ${MAX_PENDING_PER_USER} peticiones guardadas; espera a que vuelva.`,
+  queueFull: `${OFF} La cola está llena; inténtalo cuando vuelva.`,
+  offline: `${OFF} Inténtalo más tarde.`,
+  notAcked: '⚠️ El bot no respondió a tiempo. Inténtalo de nuevo.',
 };
 
 const encoder = new TextEncoder();

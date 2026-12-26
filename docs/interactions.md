@@ -42,7 +42,8 @@ Al conectar, el bot hace lo siguiente:
 
 El token de una petición guardada ha caducado (dura 15 min). Por eso `pendingInteractions.makeReplayable` convierte las respuestas en mensajes:
 
-- **Respuestas públicas** (`deferReply()`, `reply()`): van al canal original con el aviso `⏳ Petición de @usuario guardada el … mientras el servidor estaba apagado`.
+- **Respuestas públicas** (`deferReply()`, `reply()`): van al canal original con el aviso `⏳ Procesando el /video que @usuario guardó con el servidor apagado (26/12, 03:12)…`.
+- **Si el bot no puede publicar en el canal** (por ejemplo, «Missing Access»): avisa al usuario una vez por DM, porque una petición guardada no tiene respuesta de interacción donde mostrar el error.
 - **Respuestas efímeras**: van por DM. Si el usuario tiene los DM cerrados, van al canal.
 - **Hora de `/programar` y de `/video programar`**: se calcula desde la hora de la petición original (`interaction.createdTimestamp`). Si esa hora pasó durante el apagado, se publica al volver.
 
@@ -140,8 +141,8 @@ node scripts/simulate-offline.js off <tuIdDeDiscord>     # «vuelve el servidor�
 ```
 
 1. Ejecuta `on` y espera ~1 min. Cloudflare tarda hasta un minuto en propagar el cambio al punto por el que entra Discord.
-2. En Discord lanza `/video` o `/programar`. Debe salir el aviso privado «🔴 El servidor está apagado… He guardado tu `/video`». `/help` responde solo con el aviso. El Worker no avisa al bot, igual que con el servidor apagado de verdad.
-3. Ejecuta `off`. El Worker borra el modo de prueba y pide al bot que procese la cola, igual que en un arranque. En el canal aparece `⏳ Petición de @tú guardada el … mientras el servidor estaba apagado. Procesando…` y después el resultado. Los avisos privados llegan por DM.
+2. En Discord lanza `/video` o `/programar`. Debe salir el aviso privado «🔴 **Servidor apagado.** Tu `/video` queda guardado y se procesará en cuanto vuelva (máx. 24 h).». `/help` responde solo con el aviso. El Worker no avisa al bot, igual que con el servidor apagado de verdad.
+3. Ejecuta `off`. El Worker borra el modo de prueba y pide al bot que procese la cola, igual que en un arranque. En el canal aparece `⏳ Procesando el /video que @tú guardó con el servidor apagado (…)…` y después el resultado. Los avisos privados llegan por DM.
 4. En `pm2 logs dc-downloader` quedan `[pending] reanudando /video …` y `[audit] comando.reanudado … espera=…`.
 
 Tu id de Discord está en las líneas `[audit]` (`usuario_id=`) o se copia con el modo desarrollador de Discord. El modo vive en KV como `simulate:<id>` con caducidad. Las rutas `PUT`/`DELETE /simulate/<id>` y `GET /simulate` del Worker exigen el mismo `Authorization: Bearer <INTERACTIONS_SECRET>` que `/pending`.

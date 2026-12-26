@@ -4,7 +4,8 @@
 |---------|-------------|
 | Bot no responde | Allowlist activa; token; `pm2 logs dc-downloader`; `BOT_OFFLINE` |
 | «Servidor apagado…» | `BOT_OFFLINE=1` / mantenimiento, o drain tras `pm2 stop` |
-| «🔴 El servidor está apagado ahora mismo» | Lo responde el Worker: el túnel no tiene conector o el bot no contestó en 2,3 s. Mira `[tunnel]` e `[interactions]` en `pm2 logs dc-downloader`. Ver [Interacciones](interactions.md) |
+| «🔴 Servidor apagado.» | Lo responde el Worker: el túnel no tiene conector o el bot no contestó en 2,3 s. Mira `[tunnel]` e `[interactions]` en `pm2 logs dc-downloader`. Ver [Interacciones](interactions.md) |
+| DM «No pude publicar tu `/video` guardado en #canal» | El bot no tiene acceso o permiso de escritura en ese canal. Revisa sus permisos |
 | Una petición guardada no se procesó | `[pending]` en los logs al arrancar; `INTERACTIONS_WORKER_URL`/`INTERACTIONS_SECRET`; caduca a las 24 h |
 | Solo a ti te sale «servidor apagado» | Modo de prueba activo: `node scripts/simulate-offline.js status` / `off <id>` |
 | Volver al modo sin Worker | Deja vacía la Interactions Endpoint URL de la app en Discord ([detalles](interactions.md#activar-y-desactivar)) |

@@ -344,7 +344,7 @@ test('a replayed request sends ephemeral replies by DM and public ones to the ch
   assert.equal(interaction.deferred, true);
   assert.equal(interaction.ephemeral, true);
   assert.equal(t.log[0][0], 'dm');
-  assert.match(t.log[0][1].content, /<@200>.*26\/12\/2026 04:12.*apagado/);
+  assert.equal(t.log[0][1].content, '⏳ Procesando el `/video` que <@200> guardó con el servidor apagado (26/12, 04:12)…');
   await interaction.editReply({ content: 'Guardado', embeds: [] });
   assert.deepEqual(t.log[1], ['edit', 'dm', { content: 'Guardado', embeds: [] }]);
 
@@ -361,6 +361,21 @@ test('a replayed request sends ephemeral replies by DM and public ones to the ch
   await rejected.reply({ content: 'URL inválida.', flags: MessageFlags.Ephemeral });
   assert.equal(rejected.replied, true);
   assert.deepEqual(t.log[5], ['dm', { allowedMentions: { users: ['200'] }, content: 'URL inválida.' }]);
+});
+
+test('a replayed request warns the user once by DM when the bot cannot post in the channel', async () => {
+  const t = fakeTargets();
+  const denied = Object.assign(new Error('Missing Access'), { code: 50001 });
+  t.channel.send = async () => { throw denied; };
+  const interaction = makeReplayable(
+    { id: '1', commandName: 'video', channelId: '400', user: t.user, channel: t.channel },
+    { queuedAt: Date.now() },
+  );
+  await assert.rejects(interaction.deferReply(), /Missing Access/);
+  await assert.rejects(interaction.followUp({ content: 'Descarga OK pero falló el envío' }), /Missing Access/);
+  assert.deepEqual(t.log, [['dm', {
+    content: '⚠️ No pude publicar tu `/video` guardado en <#400>: el bot no tiene acceso a ese canal.',
+  }]]);
 });
 
 test('a replayed ephemeral reply falls back to the channel when DMs are closed', async () => {

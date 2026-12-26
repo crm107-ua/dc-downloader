@@ -1,7 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ChatInputCommandInteraction, MessageFlags, MessageFlagsBitField } = require('discord.js');
-const { formatTimestamp } = require('../utils/logger');
 
 /**
  * Commands that the Cloudflare Worker saved while the bot was off. On boot (and when the Worker
@@ -11,6 +10,10 @@ const { formatTimestamp } = require('../utils/logger');
  */
 
 const SEEN_LIMIT = 500;
+const NO_ACCESS_CODES = new Set([50001, 50013]);
+const shortTime = new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+});
 
 /** Interaction ids already answered live, so a request saved by mistake never runs twice. */
 function createSeenStore(file) {
@@ -62,9 +65,20 @@ function waitLabel(ms) {
  */
 function makeReplayable(interaction, { queuedAt }) {
   const userId = interaction.user.id;
-  const notice = `⏳ Petición de <@${userId}> guardada el ${formatTimestamp(new Date(queuedAt))} `
-    + 'mientras el servidor estaba apagado. Procesando…';
+  const command = `/${interaction.commandName || 'video'}`;
+  const notice = `⏳ Procesando el \`${command}\` que <@${userId}> guardó con el servidor apagado (${shortTime.format(queuedAt)})…`;
   let reply = null;
+  let warned = false;
+
+  /** The live flow would show this error in the reply; a replay has none, so tell the user by DM. */
+  async function warnByDm(err) {
+    if (warned) return;
+    warned = true;
+    const reason = NO_ACCESS_CODES.has(err?.code) ? 'el bot no tiene acceso a ese canal' : err?.message || 'error de Discord';
+    await interaction.user.send({
+      content: `⚠️ No pude publicar tu \`${command}\` guardado en <#${interaction.channelId}>: ${reason}.`,
+    }).catch(() => {});
+  }
 
   async function deliver(options, ephemeral) {
     const payload = { allowedMentions: { users: [userId] }, ...options };
@@ -76,10 +90,15 @@ function makeReplayable(interaction, { queuedAt }) {
       }
     }
     const channel = interaction.channel;
-    if (!channel || typeof channel.send !== 'function') {
-      throw new Error('No hay canal para responder a la petición guardada.');
+    try {
+      if (!channel || typeof channel.send !== 'function') {
+        throw new Error('No hay canal para responder a la petición guardada.');
+      }
+      return await channel.send(payload);
+    } catch (err) {
+      await warnByDm(err);
+      throw err;
     }
-    return channel.send(payload);
   }
 
   Object.assign(interaction, {
