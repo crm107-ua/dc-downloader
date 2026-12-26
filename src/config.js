@@ -76,6 +76,9 @@ function getConfig() {
   const interactionsPort = Number(process.env.INTERACTIONS_PORT || 8793);
   const watchPartyUrl = String(process.env.WATCH_PARTY_URL || '').trim().replace(/\/+$/, '');
   const watchPartySecret = String(process.env.WATCH_PARTY_SECRET || '').trim();
+  // Where the bot creates rooms; defaults to the public address. Useful when the public domain
+  // sits behind a Cloudflare challenge that would block server-to-server calls.
+  const watchPartyApiUrl = String(process.env.WATCH_PARTY_API_URL || '').trim().replace(/\/+$/, '') || watchPartyUrl;
 
   return {
     token: process.env.DISCORD_BOT_TOKEN,
@@ -108,8 +111,9 @@ function getConfig() {
     },
     // «Ver juntos» rooms for posted videos (worker/watch.mjs, docs/watch-party.md).
     watchParty: {
-      enabled: watchPartySecret.length >= 32 && /^https:\/\//.test(watchPartyUrl),
+      enabled: watchPartySecret.length >= 32 && /^https:\/\//.test(watchPartyUrl) && /^https:\/\//.test(watchPartyApiUrl),
       url: watchPartyUrl,
+      apiUrl: watchPartyApiUrl,
       secret: watchPartySecret,
     },
     // Plain-language explanation of uncontrolled failures (src/services/errorExplainer.js).

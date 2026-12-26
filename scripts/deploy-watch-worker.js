@@ -43,6 +43,7 @@ async function main() {
   const notifyUrl = String(process.env.WATCH_PARTY_NOTIFY_URL || '').trim() || (origin ? `${origin}/watch/presence` : '');
   if (notifyUrl && !/^https:\/\//.test(notifyUrl)) throw new Error('WATCH_PARTY_NOTIFY_URL debe ser https');
 
+  const hostname = String(process.env.WATCH_PARTY_HOSTNAME || '').trim();
   const account = `${API}/accounts/${accountId}`;
   const scripts = await cf(`${account}/workers/scripts`, {}, token);
   if (!scripts.ok) throw new Error(`No se pudo listar los Workers (${scripts.status})`);
@@ -57,6 +58,7 @@ async function main() {
       { type: 'durable_object_namespace', name: 'ROOMS', class_name: 'WatchRoom' },
       { type: 'secret_text', name: 'ORIGIN_SECRET', text: secret },
       ...(notifyUrl ? [{ type: 'plain_text', name: 'NOTIFY_URL', text: notifyUrl }] : []),
+      ...(hostname ? [{ type: 'plain_text', name: 'PUBLIC_URL', text: `https://${hostname}` }] : []),
     ],
     ...(migrated ? {} : { migrations: { new_tag: MIGRATION_TAG, new_sqlite_classes: ['WatchRoom'] } }),
   };
@@ -80,7 +82,6 @@ async function main() {
   }, token);
   if (!subdomain.ok) throw new Error(`No se pudo activar workers.dev: ${JSON.stringify(subdomain.body.errors)}`);
 
-  const hostname = String(process.env.WATCH_PARTY_HOSTNAME || '').trim();
   if (hostname) {
     const domain = await cf(`${account}/workers/domains`, {
       method: 'PUT',
@@ -88,6 +89,14 @@ async function main() {
       body: JSON.stringify({ hostname, service: WORKER_NAME, environment: 'production', zone_id: required('CF_ZONE_ID') }),
     }, token);
     if (!domain.ok) throw new Error(`No se pudo asociar ${hostname}: ${JSON.stringify(domain.body.errors)}`);
+
+    // Only one public address: drop any other custom domain left on this Worker.
+    const domains = await cf(`${account}/workers/domains?service=${WORKER_NAME}`, {}, token);
+    for (const old of domains.ok ? domains.body.result || [] : []) {
+      if (old.service !== WORKER_NAME || old.hostname === hostname) continue;
+      const removed = await cf(`${account}/workers/domains/${old.id}`, { method: 'DELETE' }, token);
+      console.log(removed.ok ? `Dominio retirado: ${old.hostname}` : `No se pudo retirar ${old.hostname} (${removed.status})`);
+    }
   }
 
   console.log(`Worker ${WORKER_NAME} publicado${migrated ? '' : ' (Durable Object creado)'}`);

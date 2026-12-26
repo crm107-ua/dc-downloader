@@ -25,6 +25,8 @@ const LIMITS = { control: [6, 2], chat: [5, 1], react: [10, 4] };
 const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
 const SNOWFLAKE = /^\d{17,20}$/;
 const NOTIFY_TIMEOUT_MS = 3000;
+// The page's libraries (fonts, icons, avatars, emoji picker), pinned versions on jsDelivr.
+const CDN = 'https://cdn.jsdelivr.net';
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -113,13 +115,17 @@ export function renderPage(page, meta, origin, status = 200) {
     .replace(/\u2029/g, '\\u2029');
   const html = page.replaceAll('__NONCE__', nonce).replace('__ROOM__', () => data);
   const host = new URL(origin).host;
+  // Scripts: only the page's own (nonce) and the pinned libraries on jsDelivr.
+  // Styles allow inline because the emoji picker styles its shadow DOM inline;
+  // every user-supplied string is rendered with textContent, never as HTML.
   const csp = [
     "default-src 'none'",
-    `script-src 'nonce-${nonce}'`,
-    `style-src 'nonce-${nonce}'`,
+    `script-src 'nonce-${nonce}' ${CDN}`,
+    `style-src 'unsafe-inline' ${CDN}`,
+    `font-src ${CDN}`,
     'img-src https: data:',
     'media-src https: blob:',
-    `connect-src 'self' wss://${host}`,
+    `connect-src 'self' wss://${host} ${CDN}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -150,7 +156,9 @@ export async function handleRequest(request, env, page, now = Date.now) {
       body: JSON.stringify({ ...meta, id }),
     });
     if (!created.ok) return json({ error: 'room not created' }, 502);
-    return json({ id, url: `${url.origin}/w/${id}`, expiresAt: meta.expiresAt }, 201);
+    // The bot may create rooms on workers.dev; the link always points at the public domain.
+    const base = /^https:\/\/[a-z0-9.-]+$/i.test(env.PUBLIC_URL || '') ? env.PUBLIC_URL : url.origin;
+    return json({ id, url: `${base}/w/${id}`, expiresAt: meta.expiresAt }, 201);
   }
 
   const match = url.pathname.match(/^\/w\/([^/]+)(\/ws)?\/?$/);

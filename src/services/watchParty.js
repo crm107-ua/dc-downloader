@@ -103,8 +103,8 @@ let shared;
 function sharedWatchParty() {
   if (!shared) {
     const { getConfig } = require('../config');
-    const { enabled, url, secret } = getConfig().watchParty;
-    shared = createWatchParty(enabled ? { url, secret } : {});
+    const { enabled, apiUrl, secret } = getConfig().watchParty;
+    shared = createWatchParty(enabled ? { url: apiUrl, secret } : {});
   }
   return shared;
 }

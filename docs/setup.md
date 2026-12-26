@@ -59,7 +59,7 @@ Plantilla: [`.env.example`](../.env.example). **No** commits de `.env`.
 | `KLIPY_API_KEY` | No | Clave de KLIPY autorizada para consultar sus GIF por slug desde el servidor | — |
 | `OPENROUTER_API_KEY` | No | Explica al usuario en una o dos frases los fallos no controlados. Ver [Arquitectura › Explicación de fallos](architecture.md#explicación-de-fallos) | — |
 | `OPENROUTER_MODEL` | No | Modelo de OpenRouter para esas explicaciones | `deepseek/deepseek-v4.1-flash-1214` |
-| `WATCH_PARTY_URL` / `WATCH_PARTY_SECRET` | No | Botón «🍿 Ver juntos» con `/video ver_juntos:True`. El secreto debe coincidir con el del Worker. Ver [Ver juntos](watch-party.md) | — |
+| `WATCH_PARTY_URL` / `WATCH_PARTY_API_URL` / `WATCH_PARTY_SECRET` | No | Botón «🍿 Ver juntos» con `/video ver_juntos:True`. `API_URL` (opcional) es donde el bot crea las salas. El secreto debe coincidir con el del Worker. Ver [Ver juntos](watch-party.md) | — |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | No | Auth yt-dlp opcional | — |
 | `YOUTUBE_COOKIES_FILE` | No | Cookies de una cuenta secundaria de YouTube. Solo se usan cuando fallan las rutas anónimas. Ver [Ruta de YouTube con cuenta](#ruta-de-youtube-con-cuenta) | — |
 | `YT_DLP_BIN` / `FFMPEG_BIN` / `FFPROBE_BIN` | No | Rutas explícitas; vacío → sistema / `bin/` | — |

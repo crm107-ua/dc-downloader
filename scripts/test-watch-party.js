@@ -54,7 +54,7 @@ function fakeSocket() {
 }
 
 /** A Worker env whose ROOMS namespace runs real WatchRoom instances in memory. */
-async function setup({ notifyUrl, notifyFetch } = {}) {
+async function setup({ notifyUrl, notifyFetch, publicUrl } = {}) {
   const { WatchRoom, handleRequest } = await worker();
   const clock = { now: 1_800_000_000_000 };
   const now = () => clock.now;
@@ -62,6 +62,7 @@ async function setup({ notifyUrl, notifyFetch } = {}) {
   const env = {
     ORIGIN_SECRET: SECRET,
     NOTIFY_URL: notifyUrl,
+    PUBLIC_URL: publicUrl,
     ROOMS: {
       idFromName: (name) => name,
       get: (id) => ({
@@ -114,6 +115,15 @@ test('creating a room needs the secret and an https video', async () => {
   assert.equal((await create({ expiresAt: soon })).json.expiresAt, soon);
 });
 
+test('rooms created on workers.dev link to the public domain', async () => {
+  const { create } = await setup({ publicUrl: 'https://ver.example.es' });
+  const { json } = await create();
+  assert.equal(json.url, `https://ver.example.es/w/${json.id}`);
+  // A malformed PUBLIC_URL falls back to the address that was called.
+  const other = await (await setup({ publicUrl: 'javascript:alert(1)' })).create();
+  assert.equal(other.json.url, `${ORIGIN}/w/${other.json.id}`);
+});
+
 test('the page embeds the room safely behind a nonce CSP', async () => {
   const { call, create } = await setup();
   const { json } = await create({ title: '</script><img src=x onerror=alert(1)> $& ok' });
@@ -127,7 +137,12 @@ test('the page embeds the room safely behind a nonce CSP', async () => {
   assert.ok(!html.includes('</script><img'));
   const embedded = JSON.parse(html.match(/<script id="room" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(embedded.title, '</script><img src=x onerror=alert(1)> $& ok');
-  assert.match(csp, /connect-src 'self' wss:\/\/watch\.example\.workers\.dev/);
+  assert.match(csp, /connect-src 'self' wss:\/\/watch\.example\.workers\.dev https:\/\/cdn\.jsdelivr\.net/);
+  // Scripts only from the nonce or the pinned CDN: never inline, never eval.
+  const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src '));
+  assert.equal(scriptSrc, `script-src 'nonce-${nonce}' https://cdn.jsdelivr.net`);
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
   assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
 
   const missing = await call('/w/AAAAAAAAAAAAAAAAAAAAAA');
@@ -143,6 +158,16 @@ test('the page embeds the room safely behind a nonce CSP', async () => {
 test('the page script parses', () => {
   const script = PAGE.match(/<script nonce="__NONCE__">([\s\S]*?)<\/script>/)[1];
   assert.doesNotThrow(() => new vm.Script(script));
+});
+
+test('the page pins every external library with a version (and SRI for stylesheets)', () => {
+  const external = [...PAGE.matchAll(/(?:https:\/\/cdn\.jsdelivr\.net\/npm\/|CDN \+ ')([^'"\s)]+)/g)].map((m) => m[1]);
+  assert.ok(external.length >= 9);
+  for (const url of external) assert.match(url, /@\d+\.\d+\.\d+\//, url);
+  for (const link of PAGE.match(/<link rel="stylesheet"[^>]*>/g)) {
+    assert.match(link, /integrity="sha384-[A-Za-z0-9+/=]{64}"/);
+    assert.match(link, /crossorigin="anonymous"/);
+  }
 });
 
 test('joining sends the state, the chat and the viewers, and announces the newcomer', async () => {
