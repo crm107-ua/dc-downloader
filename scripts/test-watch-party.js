@@ -389,7 +389,9 @@ test('the room tells the bot how many people are watching, only when it changes'
   const ana = await join(room, 'Ana');
   const luis = await join(room, 'Luis');
   assert.deepEqual(sent.map((s) => s.body.viewers), [1, 2]);
-  assert.deepEqual(sent[0].body, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 1, expired: false });
+  const { seq, ...first } = sent[0].body;
+  assert.deepEqual(first, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 1, expired: false });
+  assert.ok(sent[1].body.seq > seq, 'each update carries a newer sequence number');
   assert.equal(sent[0].url, 'https://bot.example/watch/presence');
   assert.equal(sent[0].init.headers.Authorization, `Bearer ${SECRET}`);
 
@@ -404,12 +406,53 @@ test('the room tells the bot how many people are watching, only when it changes'
   assert.deepEqual(sent.map((s) => s.body.viewers), [1, 2, 1, 0]);
 
   await room.alarm();
-  assert.deepEqual(sent.at(-1).body, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 0, expired: true });
+  const { seq: _last, ...expired } = sent.at(-1).body;
+  assert.deepEqual(expired, { room: json.id, channelId: CHANNEL, messageId: MESSAGE, viewers: 0, expired: true });
 
   // The page never sees where the button lives.
   const { json: other } = await create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
   const html = await (await call(`/w/${other.id}`)).text();
   assert.ok(!html.includes(MESSAGE) && !html.includes('notify'));
+});
+
+test('two people leaving at the same time bring the count to 0', async () => {
+  const sent = [];
+  let hold = null;
+  // While `hold` is set the bot answers slowly, so the first close handler is still waiting
+  // when the second runs, and the platform still lists both closing sockets.
+  const notifyFetch = async (url, init) => { sent.push(JSON.parse(init.body)); if (hold) await hold; return { ok: true }; };
+  const { create, join } = await setup({ notifyUrl: 'https://bot.example/watch/presence', notifyFetch });
+  const { room } = await create({ notify: { channelId: CHANNEL, messageId: MESSAGE } });
+  const ana = await join(room, 'Ana');
+  const luis = await join(room, 'Luis');
+  let release;
+  hold = new Promise((resolve) => { release = resolve; });
+  const first = room.webSocketClose(ana, 1001);
+  await sleep(5);
+  const second = room.webSocketClose(luis, 1001);
+  await sleep(5);
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(sent.map((s) => s.viewers), [1, 2, 1, 0]);
+  assert.ok(sent.every((s, i) => !i || s.seq > sent[i - 1].seq));
+});
+
+test('the bot ignores a presence update older than one it already has', async () => {
+  const { createPresenceUpdater } = require('../src/services/watchParty');
+  const client = fakeClient();
+  const presence = createPresenceUpdater({ client, baseUrl: ORIGIN, delayMs: 20 });
+  presence.handle(update(0, { seq: 200 }));
+  presence.handle(update(1, { seq: 100 })); // sent earlier, arrived late
+  await sleep(60);
+  assert.equal(client.edits.length, 1);
+  assert.equal(label(client.edits[0]), 'Ver juntos', 'the newest update wins');
+  presence.handle(update(2, { seq: 300 }));
+  await sleep(60);
+  assert.equal(label(client.edits[1]), 'Ver juntos · 2 viendo');
+  // A new room for the same message starts its own sequence.
+  presence.handle(update(1, { room: 'AAAAAAAAAAAAAAAAAAAAAA', seq: 5 }));
+  await sleep(60);
+  assert.equal(label(client.edits[2]), 'Ver juntos · 1 viendo');
 });
 
 test('no notifications without NOTIFY_URL, a target, or with a broken bot', async () => {

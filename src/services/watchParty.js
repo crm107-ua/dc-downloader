@@ -64,6 +64,7 @@ function watchButtonRow(roomUrl, viewers = 0) {
 function createPresenceUpdater({ client, baseUrl, isAllowedGuild = () => true, delayMs = PRESENCE_DELAY_MS }) {
   const waiting = new Map();
   const shown = new Map();
+  const latest = new Map(); // messageId → { room, seq } of the newest update received
 
   async function flush(messageId) {
     const update = waiting.get(messageId);
@@ -90,6 +91,15 @@ function createPresenceUpdater({ client, baseUrl, isAllowedGuild = () => true, d
     if (!ROOM_ID.test(update?.room) || !SNOWFLAKE.test(update?.channelId) || !SNOWFLAKE.test(update?.messageId)) return false;
     if (!Number.isInteger(viewers) || viewers < 0 || viewers > 1000) return false;
     const clean = { room: update.room, channelId: update.channelId, messageId: update.messageId, viewers, expired: update.expired === true };
+    // Two people leaving together send two updates that can cross on the way: keep the newest.
+    const seq = Number(update.seq);
+    if (Number.isFinite(seq)) {
+      const prev = latest.get(clean.messageId);
+      if (prev && prev.room === clean.room && seq <= prev.seq) return true;
+      latest.delete(clean.messageId);
+      latest.set(clean.messageId, { room: clean.room, seq });
+      if (latest.size > MAX_TRACKED) latest.delete(latest.keys().next().value);
+    }
     const queued = waiting.has(clean.messageId);
     waiting.set(clean.messageId, clean);
     if (!queued) setTimeout(() => flush(clean.messageId), delayMs);

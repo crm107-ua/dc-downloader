@@ -42,7 +42,8 @@ sala (Durable Object) ──POST {room, channelId, messageId, viewers, expired}�
 ```
 
 - La sala guarda el canal y el mensaje del botón (`notify`). La página nunca los recibe.
-- Solo avisa cuando cambia el número de personas, y al caducar (`expired: true`).
+- Solo avisa cuando cambia el número de personas, y al caducar (`expired: true`). Cuenta como fuera a quien ya se está yendo, aunque la plataforma aún liste su socket: si dos personas salen a la vez, el botón llega a 0.
+- Cada aviso lleva un número creciente (`seq`). El bot descarta los que llegan después de uno más nuevo de la misma sala.
 - El bot agrupa los avisos de un mismo mensaje durante 1,5 s y solo edita si el número cambió, así se respeta el límite de ediciones de Discord. Al caducar la sala quita el botón.
 - Si el bot está apagado, el aviso se pierde y la etiqueta se pone al día con el siguiente cambio. La sala sigue funcionando igual.
 - La ruta `/watch/presence` solo acepta `Authorization: Bearer WATCH_PARTY_SECRET`. El bot ignora avisos mal formados o de servidores fuera de la allowlist.

@@ -188,6 +188,10 @@ export class WatchRoom {
     this.fetchImpl = fetchImpl;
     this.limits = new WeakMap();
     this.notified = 0;
+    this.seq = 0;
+    // Sockets already leaving: the platform keeps them in getWebSockets() until their close
+    // handler ends, so two people leaving together would otherwise count each other.
+    this.gone = new WeakSet();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get('meta')) || null;
       this.playback = (await ctx.storage.get('playback')) || { playing: false, position: 0, at: now(), by: null };
@@ -248,7 +252,7 @@ export class WatchRoom {
   viewers(exclude) {
     const list = [];
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws === exclude) continue;
+      if (ws === exclude || this.gone.has(ws)) continue;
       const who = ws.deserializeAttachment();
       if (who?.name) list.push({ id: who.id, name: who.name, color: who.color });
     }
@@ -266,7 +270,7 @@ export class WatchRoom {
   broadcast(message, exclude) {
     const data = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws === exclude || !ws.deserializeAttachment()?.name) continue;
+      if (ws === exclude || this.gone.has(ws) || !ws.deserializeAttachment()?.name) continue;
       try {
         ws.send(data);
       } catch {
@@ -350,11 +354,13 @@ export class WatchRoom {
     if (!target || !this.env.NOTIFY_URL || !this.env.ORIGIN_SECRET) return;
     if (!expired && count === this.notified) return;
     this.notified = count;
+    // Increasing number (survives hibernation): the bot drops updates that arrive out of order.
+    this.seq = Math.max(this.now(), this.seq + 1);
     try {
       await this.fetchImpl(this.env.NOTIFY_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.env.ORIGIN_SECRET}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: this.meta.id, ...target, viewers: count, expired }),
+        body: JSON.stringify({ room: this.meta.id, ...target, viewers: count, expired, seq: this.seq }),
         signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
       });
     } catch {
@@ -398,7 +404,8 @@ export class WatchRoom {
 
   async leave(ws) {
     await this.ready;
-    const remaining = this.viewers(ws);
+    this.gone.add(ws);
+    const remaining = this.viewers();
     if (!remaining.length && this.playback.playing) {
       // Nobody left watching: stop the clock where it was.
       this.playback = { playing: false, position: this.position(), at: this.now(), by: null };
