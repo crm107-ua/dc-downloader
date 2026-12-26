@@ -8,6 +8,7 @@
 | Reddit/X pedían auth | Preferir fallbacks del provider; cookies solo si hace falta en el VPS |
 | Reddit **sin audio** | Debe usarse DASH/HLS (vídeo+audio); CMAF suele ser vídeo solo — ver `providers/reddit.js` |
 | TikTok / Instagram fallan | `yt-dlp -U`; TikTok necesita `curl_cffi`; IG/TikTok tienen fallback sin cookies |
+| «El archivo descargado no contiene una pista de vídeo válida» con TikTok | Suele ser una publicación de fotos (`/photo/`): su `play` es solo la música. `tiktok.js` devuelve `images` en ese caso; comprueba que tikwm sigue enviando ese campo con `npm run test:download -- tiktok-photo`. |
 | Vídeo IG congelado (audio sí) | Salida H.264 progressive; compressor no hace `-c copy` de VP9/AV1 |
 | YouTube 403 / error del solucionador de firmas | [Verificar el ejecutable y probar ambos casos de regresión](#youtube-403) |
 | «Sign in to confirm you're not a bot» en `[youtube]` | YouTube restringe la IP del servidor. El job sigue por las rutas alternativas; `ruta` en `[audit]` indica cuál entregó el vídeo. Si todas fallan, configura la [ruta con cuenta](setup.md#ruta-de-youtube-con-cuenta). No lances pruebas masivas contra YouTube desde el VPS: aumentan la restricción. |

@@ -25,6 +25,7 @@ dc-downloader/
 │   ├── test-scheduled-posts.js
 │   ├── test-encode-guard.js   # Límite de tiempo y rescate de FFmpeg
 │   ├── test-logging.js        # Formato de logs y líneas [audit]
+│   ├── test-photo-posts.js    # Publicaciones de fotos de TikTok (imagen o MP4 con música)
 │   ├── e2e-smoke.js
 │   ├── ensure-bins.js
 │   ├── verify-bins.js

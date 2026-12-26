@@ -21,7 +21,7 @@ Contrato documentado en [`src/providers/contract.js`](../src/providers/contract.
 | `listMediaChoices(url, ctx)` | No | Carruseles → items `{ index, kind, label }` |
 | `resolveSource(url, ctx)` | No | Reescribe URL (Spotify → YouTube MV) |
 | `resolveCaption(url, meta)` | No | Texto completo para `/video descripcion` |
-| `fetchFallbackMedia(url, ctx)` | No | CDN / índice público si yt-dlp falla. Si la fuente separa las pistas, devuelve el vídeo en `directUrl` y el audio en `audioUrl`. `ctx.sourceBudget` lleva el mismo presupuesto que `formatSort`. |
+| `fetchFallbackMedia(url, ctx)` | No | CDN / índice público si yt-dlp falla. Si la fuente separa las pistas, devuelve el vídeo en `directUrl` y el audio en `audioUrl`. Una foto se devuelve como `directUrl` con `mediaKind: 'image'`. Una publicación con varias fotos devuelve `images: string[]` (y `audioUrl` opcional): el pipeline genera un MP4 de 3 s por foto con ese audio (`renderSlideshow`). `ctx.sourceBudget` lleva el mismo presupuesto que `formatSort`. |
 
 Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `supportedLabels*`.
 
@@ -36,7 +36,7 @@ Helpers de resolución: `resolveProviderByUrl`, `resolveProviderByHost`, `suppor
 | **X / Twitter** | `x.com`, `twitter.com` | Mayor resolución disponible con vídeo y audio | Caption vía fxtwitter; cookies opcionales |
 | **Reddit** | `reddit.com`, `old.reddit.com`, `redd.it` (posts y `/s/`) | Preferir **DASH/HLS** (vídeo+audio); CMAF suele ser **solo vídeo** | `fetchFallbackMedia` si JSON anti-bot / 403 `i.redd.it`; no pedir cookies al usuario |
 | **YouTube** | `youtube.com`, `youtu.be`, `youtube-nocookie.com` | Lado corto máximo según el bitrate que permite la entrega, con H.264 y ≤30 fps preferidos. Adjunto: ≥2600 kbps → 1080, ≥1200 → 720, ≥560 → 480, ≥300 → 360, ≥160 → 240. R2: ≥4500 → 1080, ≥2500 → 720, si no 480 | Una sola extracción por vídeo: la descarga reutiliza los metadatos. Rutas: clientes predeterminados de yt-dlp (`tv_samsung`, `visionos`) → formatos comprobados → `tv_downgraded` + `android_vr` → cuenta opcional (`YOUTUBE_COOKIES_FILE`) → Innertube directo y fuentes públicas. El fallback aplica el mismo tope y, a igual resolución, prefiere vídeo con audio integrado. Spotify hereda esta selección al resolver a YouTube. |
-| **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies |
+| **TikTok** | `tiktok.com`, `vm.`, `vt.` | Prefer `play_addr` / h264; evita watermark `download` | `--impersonate chrome`; fallback CDN sin cookies. Publicaciones de fotos (`/photo/`, yt-dlp no las soporta): una foto → imagen; varias → MP4 con las fotos y la música |
 | **Instagram** | `instagram.com`, `instagr.am` | Progressive `3/2/1` H.264 (no DASH VP9) | Carruseles → Select Menu; rate-limit / Restricted / login → soft-fail carrusel + `fetchFallbackMedia` (downloadgram/instasave, reintentos) |
 | **Facebook** | `facebook.com`, `fb.watch` | `hd/sd` progressive | `normalizeUrl` unifica reel/watch |
 | **Spotify** | `open.spotify.com/track/…` | Videoclip ≈ duración del track | Rechaza previews ~30 s, lyrics/audio/visualiser; siempre adjunto ≤10 MB |

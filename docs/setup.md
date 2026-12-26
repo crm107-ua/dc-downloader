@@ -136,6 +136,8 @@ node --test scripts/test-video-dimensions.js
 node --test scripts/test-scheduled-posts.js
 node --test scripts/test-encode-guard.js
 node --test scripts/test-logging.js
+node --test scripts/test-photo-posts.js
+npm run test:download -- tiktok-photo
 npm run test:e2e
 npm run test:e2e -- spotify_amor
 npm run verify:bins

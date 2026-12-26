@@ -11,6 +11,7 @@ const {
   prepareForHostedDelivery,
   probeDuration,
   normalizeQualityMode,
+  renderSlideshow,
   HOSTED_PLAYABLE_BYTES,
 } = require('./compressor');
 const { scheduleTempCleanup } = require('./tempCleanup');
@@ -570,6 +571,45 @@ async function resolveFallbackMedia(provider, resolvedUrl, extra = {}) {
   return provider.fetchFallbackMedia(resolvedUrl, { run, ...extra });
 }
 
+const SLIDESHOW_SECONDS_PER_IMAGE = 3;
+
+/**
+ * Photo post with several images (fb.images, optional fb.audioUrl) → MP4 at rawPath.
+ * The audio is optional: without it the slideshow is still the post's content.
+ */
+async function downloadSlideshow(fb, jobDir, jobId, rawPath, onProgress, deadline, platform) {
+  const imagePaths = [];
+  try {
+    for (const [index, imageUrl] of fb.images.entries()) {
+      const imagePath = path.join(jobDir, `${jobId}-img-${index}`);
+      await downloadDirectUrl(imageUrl, imagePath, null, fb.requestHeaders || null, deadline);
+      imagePaths.push(imagePath);
+      onProgress(mapRange(((index + 1) / fb.images.length) * 100, 8, 55), 'download');
+    }
+    let audioPath = null;
+    if (fb.audioUrl) {
+      audioPath = path.join(jobDir, `${jobId}-audio`);
+      try {
+        await downloadDirectUrl(fb.audioUrl, audioPath, null, fb.requestHeaders || null, deadline);
+      } catch (err) {
+        console.warn(`[${platform}] slideshow audio unavailable: ${errorDetail(err)}`);
+        audioPath = null;
+      }
+    }
+    const rendered = await renderSlideshow(imagePaths, audioPath, rawPath, {
+      secondsPerImage: SLIDESHOW_SECONDS_PER_IMAGE,
+    });
+    console.log(
+      `[${platform}] slideshow images=${imagePaths.length} ${rendered.width}x${rendered.height} ` +
+      `audio=${audioPath ? 'yes' : 'no'} duration=${rendered.durationSeconds}s`
+    );
+  } finally {
+    for (const file of [...imagePaths, path.join(jobDir, `${jobId}-audio`)]) {
+      await fs.promises.rm(file, { force: true }).catch(() => {});
+    }
+  }
+}
+
 async function downloadViaFallbackCandidates({
   provider,
   resolvedUrl,
@@ -596,27 +636,41 @@ async function downloadViaFallbackCandidates({
       lastErr = err;
       break;
     }
-    if (!fb || !fb.directUrl) {
+    const slideshow = Array.isArray(fb?.images) && fb.images.length > 1;
+    const candidateKey = slideshow ? fb.images[0] : fb?.directUrl;
+    if (!candidateKey) {
       lastErr = new Error('Fallback sin URL directa.');
       break;
     }
-    if (tried.has(fb.directUrl)) {
+    if (tried.has(candidateKey)) {
       lastErr = new Error('Fallback repitió la misma URL.');
       break;
     }
-    tried.add(fb.directUrl);
-    const duration = Number(fb.durationSeconds) > 0 ? fb.durationSeconds : knownDuration;
+    tried.add(candidateKey);
+    const duration = slideshow
+      ? fb.images.length * SLIDESHOW_SECONDS_PER_IMAGE
+      : Number(fb.durationSeconds) > 0 ? fb.durationSeconds : knownDuration;
     if (recovery?.requireDuration && !(Number(duration) > 0)) {
       lastErr = new Error('La fuente alternativa no tiene una duración verificable antes de descargar.');
       continue;
     }
     if (duration != null) assertDuration({ duration }, durationCap);
     const deadline = recovery ? Date.now() + (duration > 300 ? 180000 : 45000) : null;
-    const rawPath = fb.audioUrl ? path.join(jobDir, `${jobId}.mkv`) : fallbackDestPath(jobDir, jobId, fb);
-    const videoPath = fb.audioUrl ? path.join(jobDir, `${jobId}-video`) : rawPath;
+    const rawPath = slideshow
+      ? path.join(jobDir, `${jobId}.mp4`)
+      : fb.audioUrl ? path.join(jobDir, `${jobId}.mkv`) : fallbackDestPath(jobDir, jobId, fb);
+    const videoPath = fb.audioUrl && !slideshow ? path.join(jobDir, `${jobId}-video`) : rawPath;
     const audioPath = path.join(jobDir, `${jobId}-audio`);
     try {
-      console.log(`[${platform}] fallback candidate ${attempt + 1}: ${new URL(fb.directUrl).hostname}`);
+      console.log(
+        `[${platform}] fallback candidate ${attempt + 1}: ${new URL(candidateKey).hostname}` +
+        `${slideshow ? ` (${fb.images.length} fotos)` : fb.mediaKind === 'image' ? ' (foto)' : ''}`
+      );
+      if (slideshow) {
+        await downloadSlideshow(fb, jobDir, jobId, rawPath, onProgress, deadline, platform);
+        await probeDuration(rawPath, { requireAudio: false });
+        return { fb, rawPath };
+      }
       await downloadDirectUrl(
         fb.directUrl,
         videoPath,
@@ -656,7 +710,7 @@ async function downloadViaFallbackCandidates({
         // ignore
       }
     } finally {
-      if (fb.audioUrl) {
+      if (fb.audioUrl && !slideshow) {
         await fs.promises.rm(videoPath, { force: true }).catch(() => {});
         await fs.promises.rm(audioPath, { force: true }).catch(() => {});
       }

@@ -362,6 +362,49 @@ function createPaceGuard(durationSeconds, budgetMs, options = {}) {
   };
 }
 
+const SLIDESHOW_FPS = 15;
+
+/**
+ * Photo post → H.264 MP4: each image for `secondsPerImage` on a canvas with the first
+ * image's dimensions (the rest fit inside it), with the post's audio when it has one.
+ */
+async function renderSlideshow(imagePaths, audioPath, outputPath, { secondsPerImage = 3 } = {}) {
+  const { stdout } = await run('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x',
+    imagePaths[0],
+  ], { timeoutMs: 20000 });
+  const [sourceWidth, sourceHeight] = String(stdout).trim().split('x').map(Number);
+  if (!(sourceWidth > 1 && sourceHeight > 1)) {
+    throw new Error('No se pudieron leer las dimensiones de la primera foto.');
+  }
+  // yuv420p needs even dimensions.
+  const width = sourceWidth - (sourceWidth % 2);
+  const height = sourceHeight - (sourceHeight % 2);
+  const durationSeconds = imagePaths.length * secondsPerImage;
+  const inputs = imagePaths.flatMap((file) => [
+    '-loop', '1', '-framerate', String(SLIDESHOW_FPS), '-t', String(secondsPerImage), '-i', file,
+  ]);
+  const frames = imagePaths.map((_, i) =>
+    `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,` +
+    `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${SLIDESHOW_FPS},format=yuv420p[v${i}]`
+  );
+  const graph = `${frames.join(';')};${imagePaths.map((_, i) => `[v${i}]`).join('')}` +
+    `concat=n=${imagePaths.length}:v=1:a=0[v]`;
+  await run('ffmpeg', [
+    '-y',
+    ...inputs,
+    ...(audioPath ? ['-i', audioPath] : []),
+    '-filter_complex', graph,
+    '-map', '[v]',
+    ...(audioPath ? ['-map', `${imagePaths.length}:a:0?`, '-c:a', 'aac', '-b:a', '128k', '-ac', '2'] : []),
+    '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '20',
+    '-t', String(durationSeconds),
+    '-movflags', '+faststart',
+    outputPath,
+  ], { timeoutMs: Math.max(60000, durationSeconds * 3000), rollingBuffer: true });
+  return { durationSeconds, width, height };
+}
+
 const QUALITY_MODES = new Set(['rapida', 'auto', 'alta']);
 
 function normalizeQualityMode(mode) {
@@ -805,6 +848,7 @@ module.exports = {
   normalizeQualityMode,
   createPaceGuard,
   rescuePresetFor,
+  renderSlideshow,
   HOSTED_PLAYABLE_BYTES,
   QUALITY_MODES,
   YT_DLP_BIN,

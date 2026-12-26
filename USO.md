@@ -58,7 +58,7 @@ Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imá
 - X / Twitter
 - Reddit (vídeo con audio; shortlinks `/s/`)
 - YouTube
-- TikTok (sin marca de agua cuando la API lo permite; restringidos sin cookies)
+- TikTok (sin marca de agua cuando la API lo permite; restringidos sin cookies). Las publicaciones de fotos llegan como imagen si tienen una foto, o como vídeo con las fotos y su música si tienen varias
 - Instagram (reels, posts y **carruseles**: eliges 1, 2, 3…; restringidos sin cookies)
 - Facebook (reels, `fb.watch`, videos de página)
 - Spotify (solo tracks → videoclip)

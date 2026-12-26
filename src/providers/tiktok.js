@@ -87,8 +87,8 @@ const provider = {
     ];
   },
   /**
-   * When yt-dlp cannot access a clip (age gate, login wall, geo), resolve a direct CDN URL.
-   * No browser cookies required on the server.
+   * When yt-dlp cannot access a clip (age gate, login wall, geo, photo posts), resolve a
+   * direct CDN URL. No browser cookies required on the server.
    */
   async fetchFallbackMedia(pageUrl) {
     const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(pageUrl)}`;
@@ -108,6 +108,16 @@ const provider = {
       throw new Error(`No se pudo resolver el vídeo de TikTok (${detail}).`);
     }
     const data = payload.data;
+    const title = data.title || data.author?.nickname || data.author?.unique_id || 'tiktok';
+    const id = data.id ? String(data.id) : undefined;
+    // Photo posts (/photo/ID): `play` is only the background music, the content is `images`.
+    const images = (Array.isArray(data.images) ? data.images : []).filter((url) => /^https?:\/\//i.test(url));
+    if (images.length === 1) {
+      return { directUrl: images[0], mediaKind: 'image', title, id };
+    }
+    if (images.length > 1) {
+      return { images, audioUrl: data.play || data.music || undefined, title, id };
+    }
     const directUrl = data.hdplay || data.play || data.wmplay;
     if (!directUrl) {
       throw new Error('No se encontró URL de vídeo para este TikTok.');
@@ -115,8 +125,8 @@ const provider = {
     const duration = Number(data.duration);
     return {
       directUrl,
-      title: data.title || data.author?.nickname || data.author?.unique_id || 'tiktok',
-      id: data.id ? String(data.id) : undefined,
+      title,
+      id,
       durationSeconds: Number.isFinite(duration) ? duration : null,
       hadWatermarkOnly: !data.play && !data.hdplay && Boolean(data.wmplay),
     };

@@ -104,6 +104,8 @@ const FIXTURES = [
     url: 'https://x.com/trader1sz/status/2114412296097472990?s=20',
     includeDescription: true,
   },
+  // TikTok photo post (/photo/ID): yt-dlp does not support it; must arrive as the photo.
+  { name: 'tiktok-photo', url: 'https://vm.tiktok.com/ZN8qk3tgM/' },
   // December 2026 failures: 4K/1440p/1080p60 AV1 sources that timed out in FFmpeg.
   // `npm run test:download -- heavy` runs them; each must finish well inside the pass budget.
   { name: 'heavy-youtube-4k60-av1-235s', url: 'https://www.youtube.com/watch?v=UbRHOt4EAoY', maxMs: 240000 },

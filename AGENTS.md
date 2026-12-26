@@ -162,6 +162,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Vídeos >5 min | `r2Storage.js` (upload HQ si ya H.264) | Comprimir a 10 MB |
 | R2 almacenamiento | FIFO `enforceStorageBudget` (~9 GB) | Borrar por edad como temp |
 | Facebook reel / fb.watch | `providers/facebook.js` + registry | Lógica FB en downloader |
+| TikTok publicación de fotos (`/photo/`) | `tiktok.js` `fetchFallbackMedia` → `images`; MP4 genérico en `downloadSlideshow` / `renderSlideshow` | Tomar la música (`play`) por el vídeo |
 | Spotify track → videoclip | `spotify.js` `resolveSource`: no previews ~30 s; duración ≈ track (≥55%); MV / `Artista - Título`; adjunto ≤10 MB | Álbumes/playlists |
 | `/video descripcion` | `video.js` + `resolveCaption` / `cleanPostCaption` (X: fxtwitter) | Truncar con `…` ni aplastar saltos |
 | Reddit anti-bot / `/s/` / mudo | `reddit.js` `fetchFallbackMedia`: resolver post; **DASH/HLS primero** (CMAF ≈ sin audio) | Pedir cookies; preferir CMAF |
@@ -250,7 +251,7 @@ npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
 npm run test:download -- heavy
-node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js
+node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js scripts/test-photo-posts.js
 npm run test:e2e
 npm run verify:bins
 ```
