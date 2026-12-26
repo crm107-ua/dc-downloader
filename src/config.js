@@ -74,6 +74,8 @@ function getConfig() {
   const interactionsSecret = String(process.env.INTERACTIONS_SECRET || '').trim();
   const interactionsWorkerUrl = String(process.env.INTERACTIONS_WORKER_URL || '').trim().replace(/\/+$/, '');
   const interactionsPort = Number(process.env.INTERACTIONS_PORT || 8793);
+  const watchPartyUrl = String(process.env.WATCH_PARTY_URL || '').trim().replace(/\/+$/, '');
+  const watchPartySecret = String(process.env.WATCH_PARTY_SECRET || '').trim();
 
   return {
     token: process.env.DISCORD_BOT_TOKEN,
@@ -103,6 +105,12 @@ function getConfig() {
       tunnelToken: String(process.env.CLOUDFLARED_TUNNEL_TOKEN || '').trim(),
       cloudflaredBin: process.env.CLOUDFLARED_BIN || 'cloudflared',
       seenFile: path.join(path.dirname(path.resolve(scheduleDir)), 'interactions-seen.json'),
+    },
+    // «Ver juntos» rooms for posted videos (worker/watch.mjs, docs/watch-party.md).
+    watchParty: {
+      enabled: watchPartySecret.length >= 32 && /^https:\/\//.test(watchPartyUrl),
+      url: watchPartyUrl,
+      secret: watchPartySecret,
     },
     // Plain-language explanation of uncontrolled failures (src/services/errorExplainer.js).
     errorExplainer: {

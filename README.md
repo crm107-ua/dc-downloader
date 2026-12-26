@@ -34,6 +34,8 @@ Recibe `/video url`, resuelve el proveedor, encola el job, comprueba duración *
 La compresión conserva la resolución y la orientación de la fuente disponible. Cuando un vídeo no cabe como adjunto a esa resolución, puede entregarse por R2 si está configurado.
 El modo `auto` intenta primero una sola pasada rápida y usa dos pasadas de respaldo cuando hace falta.
 
+Cada vídeo publicado lleva un botón **🍿 Ver juntos**. Abre una página donde todos ven el vídeo sincronizado, con chat y reacciones en directo. Si alguien pausa, se pausa para todos. Ver [Ver juntos](docs/watch-party.md).
+
 Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` requiere una hora y al menos un contenido. Puedes combinar texto, vídeo, imagen y un enlace de GIF. En `gif` puedes pegar un enlace directo a un `.gif` o la página del GIF en KLIPY, GIPHY o Tenor. El bot busca la URL del GIF en esas páginas. Al publicar, la tarjeta de autor con el texto aparece antes de los archivos y del enlace directo. El bot te confirma la fecha y la hora y recupera los envíos pendientes al volver a conectarse.
 
 YouTube elige la resolución de la fuente según lo que cabe en la entrega. Por ejemplo, un vídeo de 4 min que va como adjunto de 10 MB se baja a 360p en H.264, no en 4K AV1. Así la compresión tarda segundos en vez de agotar el tiempo. Cada vídeo de YouTube se extrae una sola vez: la descarga reutiliza los metadatos. Ante un 403, «Sign in to confirm you're not a bot» o un fallo recuperable, el bot prueba otros formatos y clientes de extracción. Como último recurso, puede usar una [cuenta secundaria](docs/setup.md#ruta-de-youtube-con-cuenta) configurada en el servidor. La [guía de diagnóstico](docs/troubleshooting.md#youtube-403) incluye las pruebas y la versión de yt-dlp que usa producción.
@@ -96,6 +98,7 @@ Cada job escribe una línea `[audit]` al recibirse y otra al terminar, en format
 | `tiempos` | Duración de cada etapa: `cola`, `metadatos`, `descarga`, `compresion`, `r2`, `discord` y `total` |
 | `estado` | `ok`, `rechazado` o `error` |
 | `etapa` · `error_codigo` · `error` | Solo en fallos: etapa, código (`ENCODE_TOO_SLOW`, `ETIMEDOUT`, código de salida…) y mensaje mostrado al usuario |
+| `ver_juntos` | `si` cuando el vídeo lleva el botón «🍿 Ver juntos» |
 | `explicacion` · `modelo_ia` · `ia_ms` | Solo en fallos no controlados: `ia` si el mensaje lo redactó el modelo ([Explicación de fallos](docs/architecture.md#explicación-de-fallos)) o `fallback` si se mostró el error limpio |
 
 Eventos: `video.recibido` · `video.en_cola` · `video.enviado` · `video.programado` · `video.fallido` · `video.envio_fallido` · `video.rechazado` · `programar.recibido` · `programar.en_cola` · `programar.programado` · `programar.fallido` · `programar.rechazado` · `programado.publicado` · `programado.reintento` · `comando.denegado` · `comando.no_disponible`.
@@ -123,6 +126,7 @@ grep '\[audit\].* ruta=' ~/.pm2/logs/dc-downloader-out.log | grep -v ' ruta=defa
 | [`docs/setup.md`](docs/setup.md) | Env, allowlist, PM2, tests |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Síntomas frecuentes |
 | [`docs/interactions.md`](docs/interactions.md) | Worker de Cloudflare: aviso y cola con el servidor apagado; cómo actualizarlo |
+| [`docs/watch-party.md`](docs/watch-party.md) | «Ver juntos»: sala sincronizada con chat; cómo actualizar su Worker |
 | [`docs/structure.md`](docs/structure.md) | Árbol del repo |
 | [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md) | Guías para agentes / IAs |
 

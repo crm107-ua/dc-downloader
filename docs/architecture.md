@@ -156,6 +156,7 @@ Aplica a **todos** los providers. Perfiles en `compressor.js` → `buildEncodeAt
 | Spotify videoclip | Siempre adjunto ≤10 MB (`forceAttachment`) |
 | `descripcion:True` | Caption en la card (`resolveCaption` / meta); sin `*cursiva*` (Discord corta en saltos) |
 | `spoiler:True` | `attachment.setSpoiler(true)` → nombre `SPOILER_…`; R2: `\|\|url\|\|` |
+| Vídeo publicado con `/video` | `offerWatchParty` abre una sala en el Worker `dc-downloader-watch` y añade el botón de enlace «🍿 Ver juntos». Si falla, el vídeo queda sin botón. Ver [Ver juntos](watch-party.md) |
 
 ---
 

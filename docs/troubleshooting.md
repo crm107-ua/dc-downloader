@@ -10,6 +10,7 @@
 | Solo a ti te sale «servidor apagado» | Modo de prueba activo: `node scripts/simulate-offline.js status` / `off <id>` |
 | Volver al modo sin Worker | Deja vacía la Interactions Endpoint URL de la app en Discord ([detalles](interactions.md#activar-y-desactivar)) |
 | Un error no controlado sale en texto técnico | Sin `OPENROUTER_API_KEY`, o el modelo no respondió: busca `[explicacion]` y `explicacion=fallback` en `pm2 logs dc-downloader`. Ver [Explicación de fallos](architecture.md#explicación-de-fallos) |
+| Un vídeo sale sin el botón «🍿 Ver juntos» | `[watch]` en `pm2 logs dc-downloader`; `WATCH_PARTY_URL`/`WATCH_PARTY_SECRET`. Ver [Ver juntos › Diagnóstico](watch-party.md#diagnóstico) |
 | «Plataforma no soportada» | Host no registrado; tipografía del enlace |
 | Reddit/X pedían auth | Preferir fallbacks del provider; cookies solo si hace falta en el VPS |
 | Reddit **sin audio** | Debe usarse DASH/HLS (vídeo+audio); CMAF suele ser vídeo solo — ver `providers/reddit.js` |

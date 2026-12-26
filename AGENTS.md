@@ -87,6 +87,7 @@ src/
     pendingInteractions.js # Peticiones guardadas con el servidor apagado → canal/DM al volver
     tunnel.js              # cloudflared como proceso hijo
     errorExplainer.js      # Fallos no controlados → explicación corta (OpenRouter)
+    watchParty.js          # Sala «Ver juntos» + botón bajo el vídeo
 
   utils/
     progress.js            # Embed progreso + heartbeat + UI cola
@@ -110,6 +111,7 @@ src/
 | ¿Dónde se leen límites? | `src/config.js` ← env |
 | ¿Dónde se registra quién pidió qué y cómo acabó? | `src/utils/audit.js` (líneas `[audit]`) |
 | ¿Qué ve el usuario si algo falla? | `utils/downloadError.js` (`classifyDownloadError`) + `services/errorExplainer.js` ([explicación de fallos](docs/architecture.md#explicación-de-fallos)) |
+| ¿Cómo funciona «🍿 Ver juntos»? | `src/services/watchParty.js` + `worker/watch-room.mjs` + `worker/watch-page.html` ([docs/watch-party.md](docs/watch-party.md)) |
 | ¿Qué pasa si el servidor está apagado? | `worker/interactions.mjs` + `src/services/pendingInteractions.js` ([docs/interactions.md](docs/interactions.md)) |
 
 ---
@@ -154,6 +156,7 @@ Detalle: [`docs/architecture.md`](docs/architecture.md) · UX: [`docs/commands.m
 | Encode demasiado lento / timeout FFmpeg | Provider: `formatSort(budget)` para bajar una variante adecuada. `compressor.js`: `createPaceGuard` / `rescuePresetFor` | Subir timeouts o encadenar presets lentos (bloquean la cola) |
 | Logs / auditoría | `utils/audit.js` (campos), `utils/logger.js` (prefijo), `report` en downloader/compressor | `console.log` sueltos con datos de usuario o URLs firmadas |
 | Mensaje de un error nuevo | Si es para el usuario: mensaje en `downloadError.js` o regex/código en `USER_FACING`. Si no, lo explica `errorExplainer.js` | Enviar al modelo URLs, rutas, tokens o datos del usuario; dejar que el modelo arregle o reintente |
+| «Ver juntos» (sala, sincronización, chat, diseño) | `worker/watch-room.mjs`, `worker/watch-page.html` y publicar con `scripts/deploy-watch-worker.js`; botón en `services/watchParty.js` | Que un fallo de la sala impida publicar el vídeo; pintar chat o nombres con `innerHTML`; estilos o scripts inline sin nonce |
 | Cambiar barra / textos UI | `utils/progress.js`, `commands/help.js` | — |
 | Opción slash nueva | `commands/video.js` (+ restart / `register`) | — |
 | Límite duración/tamaño | `.env` / `config.js` | Hardcodear en providers |
@@ -238,6 +241,7 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `TEMP_DIR` / `TEMP_MAX_AGE_HOURS` | Workspace + GC |
 | `SCHEDULE_DIR` | Datos programados persistentes fuera de TEMP_DIR |
 | `KLIPY_API_KEY` | Clave opcional autorizada para buscar GIF por slug desde el servidor |
+| `WATCH_PARTY_URL` / `WATCH_PARTY_SECRET` | Botón «🍿 Ver juntos»; el secreto es el mismo que el del Worker `dc-downloader-watch` |
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Explicación de fallos no controlados (por defecto `deepseek/deepseek-v4.1-flash-1214`) |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
@@ -261,7 +265,7 @@ npm run test:download
 npm run test:download -- youtube
 npm run test:download -- youtube-403
 npm run test:download -- heavy
-node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js scripts/test-photo-posts.js scripts/test-interactions.js scripts/test-error-explainer.js
+node --test scripts/test-video-dimensions.js scripts/test-scheduled-posts.js scripts/test-youtube-fallback.js scripts/test-encode-guard.js scripts/test-logging.js scripts/test-photo-posts.js scripts/test-interactions.js scripts/test-error-explainer.js scripts/test-watch-party.js
 npm run test:e2e
 npm run verify:bins
 ```
@@ -279,6 +283,7 @@ Salida CLI en `temp/test-out/`.
 - El túnel `dc-downloader` corre como hijo del bot (no es otra app PM2).
 - Para probar el flujo de servidor apagado desde Discord sin pararlo: `node scripts/simulate-offline.js on|off <idDiscord>` en el VPS ([docs/interactions.md](docs/interactions.md#probar-sin-apagar-el-servidor)). Nunca pares `dc-downloader` para probarlo.
 - **El Worker de Cloudflare es un despliegue aparte.** Si cambias `worker/interactions.mjs`, copia `worker/` al VPS y ejecuta allí `node scripts/deploy-interactions-worker.js`. Lee las credenciales del `.env` (`CF_*`, `INTERACTIONS_*`). Reiniciar `dc-downloader` no actualiza el Worker. Pasos, contrato y rollback en [docs/interactions.md](docs/interactions.md#actualizar-el-worker).
+- **El Worker de «Ver juntos» (`dc-downloader-watch`, `ver.carlosrobles.es`) también se publica aparte:** si cambias `worker/watch*`, ejecuta `node scripts/deploy-watch-worker.js` en el VPS ([docs/watch-party.md](docs/watch-party.md#actualizar-el-worker)).
 - Un solo proceso con el mismo token.
 
 Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
@@ -317,6 +322,7 @@ Más: [`docs/setup.md`](docs/setup.md#producción-pm2).
 - [ ] ¿`README` / `docs/*` / `USO` / `AGENTS` al día si cambió UX o arquitectura?
 - [ ] ¿Sin secretos en el diff?
 - [ ] ¿En prod solo se reinició `dc-downloader`?
+- [ ] ¿Si cambió `worker/watch*`, se publicó con `scripts/deploy-watch-worker.js` y se comprobó (`404` en una sala inexistente, `401` en `POST /rooms` sin secreto)?
 - [ ] ¿Si cambió `worker/interactions.mjs`, se publicó con `scripts/deploy-interactions-worker.js` y se comprobó (`401` sin firma, `/pending` con secreto)?
 - [ ] ¿Si cambió el contrato entre el Worker y el bot, el primero en publicarse acepta los dos formatos?
 

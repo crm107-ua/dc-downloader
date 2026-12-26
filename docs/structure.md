@@ -18,6 +18,7 @@ dc-downloader/
 │   ├── commands.md
 │   ├── troubleshooting.md
 │   ├── interactions.md       # Worker de Cloudflare con el servidor apagado
+│   ├── watch-party.md        # «Ver juntos»: sala sincronizada con chat
 │   └── structure.md          # este archivo
 ├── scripts/
 │   ├── test-download.js       # Descargas reales por fixture (`heavy` = casos 4K/AV1)
@@ -29,6 +30,8 @@ dc-downloader/
 │   ├── test-photo-posts.js    # Publicaciones de fotos de TikTok (imagen o MP4 con música)
 │   ├── test-interactions.js   # Worker, receptor local, cola con el servidor apagado y túnel
 │   ├── test-error-explainer.js  # Fallos controlados y explicación con IA (fetch simulado)
+│   ├── test-watch-party.js    # Salas «Ver juntos», página y botón del bot
+│   ├── deploy-watch-worker.js # Publica el Worker de «Ver juntos»
 │   ├── deploy-interactions-worker.js  # Publica worker/interactions.mjs en Cloudflare
 │   ├── simulate-offline.js    # Modo prueba: un usuario ve el bot «apagado» sin pararlo
 │   ├── e2e-smoke.js
@@ -36,7 +39,10 @@ dc-downloader/
 │   ├── verify-bins.js
 │   └── slim-node-modules.js
 ├── worker/
-│   └── interactions.mjs      # Worker de Cloudflare (Interactions Endpoint)
+│   ├── interactions.mjs      # Worker de Cloudflare (Interactions Endpoint)
+│   ├── watch.mjs             # Worker «Ver juntos» (entrada)
+│   ├── watch-room.mjs        # Salas (Durable Object), rutas y límites
+│   └── watch-page.html       # Página de la sala
 └── src/
     ├── index.js              # Entrada del bot
     ├── register-commands.js  # Slash commands por guild
@@ -63,7 +69,8 @@ dc-downloader/
     │   ├── interactionsServer.js  # Receptor de lo que reenvía el Worker
     │   ├── pendingInteractions.js # Peticiones guardadas con el servidor apagado
     │   ├── tunnel.js          # cloudflared como proceso hijo
-    │   └── errorExplainer.js  # Explicación de fallos no controlados (OpenRouter)
+    │   ├── errorExplainer.js  # Explicación de fallos no controlados (OpenRouter)
+    │   └── watchParty.js      # Sala «Ver juntos» y botón bajo el vídeo
     └── utils/
         ├── scheduleTime.js
         ├── publication.js

@@ -12,6 +12,7 @@ const { enqueue } = require('../services/jobQueue');
 const { createProgressReporter } = require('../utils/progress');
 const { normalizeQualityMode } = require('../services/compressor');
 const { explainFailure } = require('../services/errorExplainer');
+const { offerWatchParty } = require('../services/watchParty');
 const { createJobAudit } = require('../utils/audit');
 const { formatTimestamp } = require('../utils/logger');
 const { requester, authorCard, mediaAttachment, spoilerLink } = require('../utils/publication');
@@ -303,17 +304,26 @@ async function execute(interaction, { scheduledPosts } = {}) {
       `[video] card sent platform=${result.platform} delivery=${result.delivery || 'attachment'} bytes=${result.sizeBytes || 0}`
     );
 
+    let mediaMessage;
     if (result.delivery === 'r2' && result.publicUrl) {
       // Bare MP4 URL → Discord unfurls the inline player.
       // Spoiler-tag the URL when requested (attachment spoiler only works for files).
       const content = spoilerLink(result.publicUrl, asSpoiler);
-      await channel.send({ content });
+      mediaMessage = await channel.send({ content });
       console.log(`[video] r2 link sent ${result.publicUrl}`);
     } else {
       const attachment = mediaAttachment(result.filePath, `${result.platform}-${Date.now()}`, asSpoiler);
-      await channel.send({ files: [attachment] });
+      mediaMessage = await channel.send({ files: [attachment] });
       console.log(`[video] attachment sent ${attachment.name} bytes=${result.sizeBytes || 0}`);
     }
+    const watching = await offerWatchParty(mediaMessage, {
+      result,
+      requesterName: author.name.replace(/ · 🔗$/, ''),
+      avatarUrl: author.iconURL,
+      sourceUrl: url,
+      spoiler: asSpoiler,
+    });
+    if (watching) audit.annotate({ ver_juntos: 'si' });
     audit.succeed('enviado');
   } catch (err) {
     await progress.close();

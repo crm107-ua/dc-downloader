@@ -84,6 +84,7 @@ Al publicar, el bot envía primero la tarjeta con tu nombre y el texto. Las imá
 - Barra de progreso mientras descarga y comprime
 - La compresión automática conserva la resolución, la orientación y la proporción de la fuente.
 - Al terminar: card del usuario (avatar + nombre) + media
+- Bajo cada vídeo, **🍿 Ver juntos** abre una sala web donde todos lo ven sincronizado, con chat y reacciones. Pon tu nombre y entra. Si alguien pausa o salta, cambia para todos. La sala dura 24 h
 - Con `descripcion`, el texto del post va en esa card
 - Los enlaces de radio de YouTube descargan el vídeo indicado en `v`. Si falla una ruta de descarga, el bot prueba otras automáticamente.
 - Si algo falla por un motivo imprevisto, el bot te explica en una o dos frases qué ha pasado y qué puedes hacer.
