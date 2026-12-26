@@ -147,6 +147,7 @@ svg { display: block; }
   border-radius: 50%; border: 3px solid rgba(255, 255, 255, .18); border-top-color: #fff; animation: spin .8s linear infinite;
 }
 .player.buffering .spinner { display: block; }
+.player[data-playing="false"] .spinner { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .toast {
