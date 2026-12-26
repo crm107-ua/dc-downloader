@@ -210,6 +210,41 @@ test('Worker serves the saved requests only with the shared secret', async () =>
   }
 });
 
+test('Worker test mode treats one user as offline without waking the bot, and drains when turned off', async () => {
+  const { default: worker, MESSAGES } = await loadWorker();
+  const h = workerHarness(async (url) => (url.endsWith('/drain') ? new Response(null, { status: 202 }) : Response.json({ acked: true })));
+  const admin = (method, pathName) => worker.fetch(
+    new Request(`https://worker.test${pathName}`, { method, headers: { authorization: `Bearer ${SECRET}` } }), h.env, h.ctx,
+  );
+  try {
+    assert.equal((await worker.fetch(new Request('https://worker.test/simulate/200', { method: 'PUT' }), h.env, h.ctx)).status, 401);
+    assert.deepEqual(await (await admin('PUT', '/simulate/200?minutes=999')).json(), { user: '200', minutes: 60 });
+    assert.equal((await admin('PUT', '/simulate/not-a-user')).status, 404);
+    assert.deepEqual((await (await admin('GET', '/simulate')).json()).users.map((u) => u.user), ['200']);
+
+    const mine = await (await post(worker, h, JSON.stringify(command('video', { id: '1100000000000000050' })))).json();
+    assert.equal(mine.data.content, MESSAGES.queued('video'));
+    assert.equal(h.calls.length, 0, 'ni reenvía al bot ni le pide procesar la cola');
+    assert.equal([...h.env.PENDING.items.keys()].filter((k) => k.startsWith('p:')).length, 1);
+
+    const help = await (await post(worker, h, JSON.stringify(command('help', { id: '1100000000000000051' })))).json();
+    assert.equal(help.data.content, MESSAGES.offline);
+
+    const other = await post(worker, h, JSON.stringify(command('video', { id: '1100000000000000052', user: '201' })));
+    assert.equal(other.status, 202);
+    assert.equal(h.calls.at(-1).url, 'https://origin.test/interactions');
+
+    assert.equal((await admin('DELETE', '/simulate/200')).status, 204);
+    await Promise.all(h.background);
+    assert.equal(h.calls.at(-1).url, 'https://origin.test/drain');
+    assert.equal(h.env.PENDING.items.has('simulate:200'), false);
+    const after = await post(worker, h, JSON.stringify(command('video', { id: '1100000000000000053' })));
+    assert.equal(after.status, 202);
+  } finally {
+    h.restore();
+  }
+});
+
 function fakeClient({ ackAfterMs = 10, acknowledges = (raw) => raw.data?.name !== 'ignored' } = {}) {
   const client = new EventEmitter();
   client.actions = {

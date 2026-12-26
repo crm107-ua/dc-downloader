@@ -273,6 +273,7 @@ Salida CLI en `temp/test-out/`.
 - yt-dlp autocontenido en `bin/yt-dlp`, según `ecosystem.config.js`.
 - No tocar otros procesos PM2.
 - El túnel `dc-downloader` corre como hijo del bot (no es otra app PM2).
+- Para probar el flujo de servidor apagado desde Discord sin pararlo: `node scripts/simulate-offline.js on|off <idDiscord>` en el VPS ([docs/interactions.md](docs/interactions.md#probar-sin-apagar-el-servidor)). Nunca pares `dc-downloader` para probarlo.
 - **El Worker de Cloudflare es un despliegue aparte.** Si cambias `worker/interactions.mjs`, copia `worker/` al VPS y ejecuta allí `node scripts/deploy-interactions-worker.js`. Lee las credenciales del `.env` (`CF_*`, `INTERACTIONS_*`). Reiniciar `dc-downloader` no actualiza el Worker. Pasos, contrato y rollback en [docs/interactions.md](docs/interactions.md#actualizar-el-worker).
 - Un solo proceso con el mismo token.
 

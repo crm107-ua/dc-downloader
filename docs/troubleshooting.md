@@ -6,6 +6,7 @@
 | «Servidor apagado…» | `BOT_OFFLINE=1` / mantenimiento, o drain tras `pm2 stop` |
 | «🔴 El servidor está apagado ahora mismo» | Lo responde el Worker: el túnel no tiene conector o el bot no contestó en 2,3 s. Mira `[tunnel]` e `[interactions]` en `pm2 logs dc-downloader`. Ver [Interacciones](interactions.md) |
 | Una petición guardada no se procesó | `[pending]` en los logs al arrancar; `INTERACTIONS_WORKER_URL`/`INTERACTIONS_SECRET`; caduca a las 24 h |
+| Solo a ti te sale «servidor apagado» | Modo de prueba activo: `node scripts/simulate-offline.js status` / `off <id>` |
 | Volver al modo sin Worker | Deja vacía la Interactions Endpoint URL de la app en Discord ([detalles](interactions.md#activar-y-desactivar)) |
 | «Plataforma no soportada» | Host no registrado; tipografía del enlace |
 | Reddit/X pedían auth | Preferir fallbacks del provider; cookies solo si hace falta en el VPS |

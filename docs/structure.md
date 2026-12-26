@@ -29,6 +29,7 @@ dc-downloader/
 │   ├── test-photo-posts.js    # Publicaciones de fotos de TikTok (imagen o MP4 con música)
 │   ├── test-interactions.js   # Worker, receptor local, cola con el servidor apagado y túnel
 │   ├── deploy-interactions-worker.js  # Publica worker/interactions.mjs en Cloudflare
+│   ├── simulate-offline.js    # Modo prueba: un usuario ve el bot «apagado» sin pararlo
 │   ├── e2e-smoke.js
 │   ├── ensure-bins.js
 │   ├── verify-bins.js

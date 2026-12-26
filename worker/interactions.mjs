@@ -7,6 +7,10 @@
  * Worker replies itself: it saves /video and /programar in KV (PENDING) for the bot to process
  * on boot, and tells the user that the server is off.
  *
+ * Test mode: while `simulate:<userId>` exists in KV (PUT /simulate/<userId>), that user's
+ * commands are handled as if the server were off, and DELETE /simulate/<userId> drains them,
+ * so the whole flow can be tested from Discord without stopping the bot.
+ *
  * Bindings: PENDING (KV), ORIGIN_URL, DISCORD_PUBLIC_KEY, ORIGIN_SECRET (secret).
  */
 
@@ -17,6 +21,8 @@ export const MAX_PENDING_TOTAL = 50;
 const QUEUED_COMMANDS = new Set(['video', 'programar']);
 const EPHEMERAL = 1 << 6;
 const PREFIX = 'p:';
+const SIMULATE_PREFIX = 'simulate:';
+export const SIMULATE_MAX_MINUTES = 60;
 
 const OFF = '🔴 **El servidor está apagado ahora mismo.**';
 export const MESSAGES = {
@@ -133,12 +139,14 @@ async function listPending(env) {
   return keys;
 }
 
-async function answerWhileOffline(env, ctx, interaction) {
+const userOf = (interaction) => interaction.member?.user?.id || interaction.user?.id || '';
+
+async function answerWhileOffline(env, ctx, interaction, { notify = true } = {}) {
   const name = interaction.type === 2 ? interaction.data?.name : null;
   if (!name || !QUEUED_COMMANDS.has(name) || !interaction.guild_id || !env.PENDING) {
     return ephemeral(MESSAGES.offline);
   }
-  const userId = interaction.member?.user?.id || interaction.user?.id || '';
+  const userId = userOf(interaction);
   const keys = await listPending(env);
   if (keys.some((k) => k.name.endsWith(`:${interaction.id}`))) return ephemeral(MESSAGES.queued(name));
   if (keys.length >= MAX_PENDING_TOTAL) return ephemeral(MESSAGES.queueFull);
@@ -151,7 +159,7 @@ async function answerWhileOffline(env, ctx, interaction) {
     JSON.stringify({ queuedAt, interaction }),
     { expirationTtl: QUEUE_TTL_SECONDS, metadata: { user: userId, command: name } },
   );
-  ctx.waitUntil(notifyOrigin(env));
+  if (notify) ctx.waitUntil(notifyOrigin(env));
   return ephemeral(MESSAGES.queued(name));
 }
 
@@ -168,6 +176,12 @@ async function handleDiscord(request, env, ctx) {
   }
   if (interaction.type === 1) return json({ type: 1 });
 
+  const userId = userOf(interaction);
+  if (interaction.type === 2 && userId && env.PENDING && await env.PENDING.get(`${SIMULATE_PREFIX}${userId}`)) {
+    // Test mode: behave exactly as with the server off, without waking the bot.
+    return answerWhileOffline(env, ctx, interaction, { notify: false });
+  }
+
   const origin = await forwardToOrigin(env, request.headers, body);
   if (origin.ok) {
     // The bot already answered through the REST callback.
@@ -176,11 +190,33 @@ async function handleDiscord(request, env, ctx) {
   return answerWhileOffline(env, ctx, interaction);
 }
 
-async function handlePending(request, env, url) {
+async function handleSimulate(request, env, ctx, url) {
+  if (request.method === 'GET' && url.pathname === '/simulate') {
+    const page = await env.PENDING.list({ prefix: SIMULATE_PREFIX });
+    return json({ users: page.keys.map((k) => ({ user: k.name.slice(SIMULATE_PREFIX.length), expiration: k.expiration })) });
+  }
+  const userId = url.pathname.slice('/simulate/'.length);
+  if (!/^\d{1,25}$/.test(userId)) return new Response('not found', { status: 404 });
+  if (request.method === 'PUT') {
+    const minutes = Math.min(SIMULATE_MAX_MINUTES, Math.max(1, Math.round(Number(url.searchParams.get('minutes')) || 15)));
+    await env.PENDING.put(`${SIMULATE_PREFIX}${userId}`, '1', { expirationTtl: minutes * 60 });
+    return json({ user: userId, minutes });
+  }
+  if (request.method === 'DELETE') {
+    await env.PENDING.delete(`${SIMULATE_PREFIX}${userId}`);
+    // As if the server came back: the bot takes the saved requests now.
+    ctx.waitUntil(notifyOrigin(env));
+    return new Response(null, { status: 204 });
+  }
+  return new Response('not found', { status: 404 });
+}
+
+async function handleAdmin(request, env, ctx, url) {
   const auth = request.headers.get('authorization') || '';
   if (!sameSecret(auth.replace(/^Bearer /, ''), env.ORIGIN_SECRET)) {
     return new Response('unauthorized', { status: 401 });
   }
+  if (url.pathname === '/simulate' || url.pathname.startsWith('/simulate/')) return handleSimulate(request, env, ctx, url);
   if (request.method === 'GET' && url.pathname === '/pending') {
     const items = [];
     for (const { name } of await listPending(env)) {
@@ -201,7 +237,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/interactions') return handleDiscord(request, env, ctx);
-    if (url.pathname === '/pending' || url.pathname.startsWith('/pending/')) return handlePending(request, env, url);
+    if (['/pending', '/simulate'].includes(url.pathname) || /^\/(pending|simulate)\//.test(url.pathname)) {
+      return handleAdmin(request, env, ctx, url);
+    }
     return new Response('not found', { status: 404 });
   },
 };
