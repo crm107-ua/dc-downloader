@@ -2,7 +2,9 @@
 
 `dc-downloader` observa el archivo `deployed.commit` que escribe el despliegue de Trollers Town después de verificar el paquete WebGL, reiniciar PM2 y comprobar `/health`.
 
-Cuando aparece un SHA nuevo, consulta los cinco commits más recientes de `crm107-ua/trollers-town`, recoge título, autor, hora, estadísticas y ficheros, y publica un embed en el canal de Actualizaciones. La valoración de arquitectura y rendimiento la redacta OpenRouter con el mismo modelo económico usado por el explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Si OpenRouter no responde, se publica una evaluación determinista de respaldo y el despliegue no se pierde.
+Cuando aparece un SHA nuevo, consulta solo ese commit de `crm107-ua/trollers-town` y publica un embed breve en el canal de Actualizaciones: qué cambia en el juego, en lenguaje natural, con el autor, la hora del despliegue y un enlace a los cambios. No muestra ficheros ni puntuaciones. La hora es la de modificación de `deployed.commit`.
+
+El texto lo redacta OpenRouter con el mismo modelo económico del explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Recibe el mensaje del commit y un extracto de los cambios de código y documentación del repositorio público, sin el autor. Si no responde, se publica el título del commit.
 
 El estado anti-duplicados se guarda fuera del repositorio en `~/.dc-downloader/trollers-town-deploy-notification.json`. La primera lectura se fija de forma silenciosa. Los siguientes cambios solo se anuncian después de que el script de despliegue haya escrito el SHA nuevo.
 
