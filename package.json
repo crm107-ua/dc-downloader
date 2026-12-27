@@ -10,7 +10,8 @@
     "test:download": "node scripts/test-download.js",
     "test:e2e": "node scripts/e2e-smoke.js",
     "verify:bins": "node scripts/verify-bins.js",
-    "postinstall": "node scripts/slim-node-modules.js || exit 0"
+    "postinstall": "node scripts/slim-node-modules.js || exit 0",
+    "test:deploy-notify": "node scripts/test-trollers-town-deployments.js"
   },
   "engines": {
     "node": ">=20"

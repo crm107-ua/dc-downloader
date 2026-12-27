@@ -11,6 +11,7 @@ const { snapshot: queueSnapshot } = require('./services/jobQueue');
 const { createScheduledPosts } = require('./services/scheduledPosts');
 const { createInteractionsServer } = require('./services/interactionsServer');
 const { explainFailure } = require('./services/errorExplainer');
+const { createTrollersTownDeploymentWatcher } = require('./services/trollersTownDeployments');
 const { createPresenceUpdater } = require('./services/watchParty');
 const { createPendingInteractions, createSeenStore, waitLabel } = require('./services/pendingInteractions');
 const { startTunnel } = require('./services/tunnel');
@@ -86,6 +87,7 @@ async function main() {
   const scheduledPosts = createScheduledPosts(client, config);
   let interactions = null;
   let tunnel = null;
+  let trollersTownDeployments = null;
 
   let exitStarted = false;
   async function gracefulExit(signal) {
@@ -94,6 +96,7 @@ async function main() {
     markShuttingDown(signal);
     // From now on the Worker saves new commands for the next boot.
     tunnel?.stop();
+    trollersTownDeployments?.stop();
     interactions?.close().catch(() => {});
     let schedulerDrained = false;
     scheduledPosts.stop().finally(() => { schedulerDrained = true; });
@@ -134,6 +137,14 @@ async function main() {
     scheduledPosts.start().catch((err) => {
       console.error('[schedule] no se pudo abrir la cola persistente:', err.message);
     });
+    if (config.trollersTownDeployments.enabled) {
+      trollersTownDeployments = createTrollersTownDeploymentWatcher({
+        client: c,
+        config: config.trollersTownDeployments,
+      });
+      trollersTownDeployments.start();
+    }
+
     if (config.interactions.enabled && !isBotUnavailable()) {
       startInteractions(c).catch((err) => {
         console.error('[interactions] no se pudo activar la recepción por el Worker:', err.message || err);

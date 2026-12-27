@@ -18,6 +18,8 @@
   ·
   <a href="docs/providers.md">Providers</a>
   ·
+  <a href="docs/trollers-town-deployments.md">Despliegues Trollers Town</a>
+  ·
   <a href="AGENTS.md">Agentes</a>
 </p>
 
@@ -35,6 +37,8 @@ La compresión conserva la resolución y la orientación de la fuente disponible
 El modo `auto` intenta primero una sola pasada rápida y usa dos pasadas de respaldo cuando hace falta.
 
 Con `ver_juntos:True`, el vídeo lleva un botón **🍿 Ver juntos**. Abre una página donde todos ven el vídeo sincronizado, con chat y reacciones en directo. Si alguien pausa, se pausa para todos. El botón muestra cuántas personas hay dentro. Ver [Ver juntos](docs/watch-party.md).
+
+El bot también anuncia en el canal de Actualizaciones cada despliegue confirmado de Trollers Town. Consulta [Avisos de despliegue](docs/trollers-town-deployments.md) para configurar el canal, el archivo de estado y el modelo de evaluación.
 
 Con `/video programar:HH:mm` se puede publicar más tarde. `/programar` requiere una hora y al menos un contenido. Puedes combinar texto, vídeo, imagen y un enlace de GIF. En `gif` puedes pegar un enlace directo a un `.gif` o la página del GIF en KLIPY, GIPHY o Tenor. El bot busca la URL del GIF en esas páginas. Al publicar, la tarjeta de autor con el texto aparece antes de los archivos y del enlace directo. El bot te confirma la fecha y la hora y recupera los envíos pendientes al volver a conectarse.
 

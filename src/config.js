@@ -79,6 +79,9 @@ function getConfig() {
   // Where the bot creates rooms; defaults to the public address. Useful when the public domain
   // sits behind a Cloudflare challenge that would block server-to-server calls.
   const watchPartyApiUrl = String(process.env.WATCH_PARTY_API_URL || '').trim().replace(/\/+$/, '') || watchPartyUrl;
+  const deploymentNotifyEnabled = !/^(0|false|no|off)$/i.test(String(process.env.TROLLERS_TOWN_DEPLOY_NOTIFY || '1').trim());
+  const deploymentNotifyPollMs = Number(process.env.TROLLERS_TOWN_DEPLOY_NOTIFY_POLL_MS || 60_000);
+  const deploymentNotifyInitial = /^(1|true|yes|on)$/i.test(String(process.env.TROLLERS_TOWN_DEPLOY_NOTIFY_INITIAL || '').trim());
 
   return {
     token: process.env.DISCORD_BOT_TOKEN,
@@ -115,6 +118,18 @@ function getConfig() {
       url: watchPartyUrl,
       apiUrl: watchPartyApiUrl,
       secret: watchPartySecret,
+    },
+    // Aviso automático del último despliegue correcto de Trollers Town.
+    trollersTownDeployments: {
+      enabled: deploymentNotifyEnabled,
+      channelId: String(process.env.TROLLERS_TOWN_UPDATES_CHANNEL_ID || '1586727030605484063').trim(),
+      repository: String(process.env.TROLLERS_TOWN_REPOSITORY || 'crm107-ua/trollers-town').trim(),
+      deployFile: String(process.env.TROLLERS_TOWN_DEPLOY_FILE || '/home/carlos/.local/share/trollers-town/0.9.0/deployed.commit').trim(),
+      stateFile: String(process.env.TROLLERS_TOWN_DEPLOY_STATE_FILE || path.join(os.homedir(), '.dc-downloader', 'trollers-town-deploy-notification.json')).trim(),
+      pollMs: Number.isFinite(deploymentNotifyPollMs) ? deploymentNotifyPollMs : 60_000,
+      announceInitial: deploymentNotifyInitial,
+      apiKey: String(process.env.OPENROUTER_API_KEY || '').trim(),
+      model: String(process.env.OPENROUTER_MODEL || '').trim() || undefined,
     },
     // Plain-language explanation of uncontrolled failures (src/services/errorExplainer.js).
     errorExplainer: {

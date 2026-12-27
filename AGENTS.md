@@ -243,6 +243,8 @@ Leídas en `getConfig()` — lista completa: [`docs/setup.md`](docs/setup.md) y 
 | `KLIPY_API_KEY` | Clave opcional autorizada para buscar GIF por slug desde el servidor |
 | `WATCH_PARTY_URL` / `WATCH_PARTY_API_URL` / `WATCH_PARTY_SECRET` | Botón «🍿 Ver juntos» (`/video ver_juntos:True`) y su contador. `URL` es la pública del botón (`ver.trollers.es`); `API_URL`, donde el bot crea salas (workers.dev). El secreto es el mismo que el del Worker `dc-downloader-watch` |
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Explicación de fallos no controlados (por defecto `deepseek/deepseek-v4.1-flash-1214`) |
+| `TROLLERS_TOWN_DEPLOY_NOTIFY` / `TROLLERS_TOWN_UPDATES_CHANNEL_ID` | Aviso del último despliegue confirmado de Trollers Town en Discord |
+| `TROLLERS_TOWN_REPOSITORY` / `TROLLERS_TOWN_DEPLOY_FILE` / `TROLLERS_TOWN_DEPLOY_STATE_FILE` | Repositorio, SHA confirmado y estado anti-duplicados del observador |
 | `R2_*` / `R2_MAX_STORAGE_GB` | Vídeos >5 min; FIFO ≤9 GB |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | yt-dlp auth opcional |
 | `YOUTUBE_COOKIES_FILE` | Cuenta secundaria de YouTube, solo como última ruta tras «not a bot» |

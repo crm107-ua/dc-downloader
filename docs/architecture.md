@@ -134,6 +134,10 @@ El modelo recibe solo el proveedor, la etapa y el error limpio. Se quitan los en
 
 El error interno genérico de `index.js` también se explica cuando la respuesta ya estaba diferida. Si no hay explicación, se queda en «Error interno al procesar el comando.».
 
+## Avisos de despliegue de Trollers Town
+
+`services/trollersTownDeployments.js` observa el SHA que deja el script de despliegue en el VPS. Cuando cambia, consulta los cinco commits publicados, pide a OpenRouter una evaluación breve de arquitectura y rendimiento y envía un embed al canal configurado. El archivo de estado vive fuera del repositorio para impedir duplicados. Un fallo de GitHub, OpenRouter o Discord se registra y se reintenta en el siguiente ciclo, sin afectar a la cola de descargas.
+
 ## Publicaciones programadas
 
 - `scheduleTime.js` convierte la próxima hora `HH:mm` de `Europe/Madrid` a una fecha UTC. La confirmación privada muestra la fecha y la hora. El horario que pasa durante el apagado mantiene su fecha original.
