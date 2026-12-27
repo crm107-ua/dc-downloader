@@ -2,9 +2,16 @@
 
 `dc-downloader` observa el archivo `deployed.commit` que escribe el despliegue de Trollers Town después de verificar el paquete WebGL, reiniciar PM2 y comprobar `/health`.
 
-Cuando aparece un SHA nuevo, consulta solo ese commit de `crm107-ua/trollers-town` y publica un embed breve en el canal de Actualizaciones: qué cambia en el juego, en lenguaje natural, con el autor, la hora del despliegue y un enlace a los cambios. No muestra ficheros ni puntuaciones. La hora es la de modificación de `deployed.commit`.
+Cuando aparece un SHA nuevo, consulta solo ese commit de `crm107-ua/trollers-town` y publica un embed breve en el canal de Actualizaciones:
 
-El texto lo redacta OpenRouter con el mismo modelo económico del explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Recibe el mensaje del commit y un extracto de los cambios de código y documentación del repositorio público, sin el autor. Si no responde, se publica el título del commit.
+- la versión del juego (`bundleVersion` de `ProjectSettings.asset` en ese commit), que solo cambia cuando se sube en Unity;
+- las novedades en lenguaje natural;
+- una nota de arquitectura y otra de funcionalidad, con su motivo, y una sugerencia de mejora;
+- el autor, la hora del despliegue (la de modificación de `deployed.commit`) y un enlace a los cambios.
+
+Los nombres que se muestran en lugar del usuario de GitHub están en `AUTHOR_NAMES` (`src/services/trollersTownDeployments.js`).
+
+El texto y las notas los redacta OpenRouter con el mismo modelo económico del explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Recibe el mensaje del commit y hasta 60.000 caracteres de sus cambios de código y documentación, sin el autor. Las notas son orientativas: el modelo lee el código, no lo ejecuta. Si no da una nota válida, se omite. Si no responde, se publica el título del commit.
 
 El estado anti-duplicados se guarda fuera del repositorio en `~/.dc-downloader/trollers-town-deploy-notification.json`. La primera lectura se fija de forma silenciosa. Los siguientes cambios solo se anuncian después de que el script de despliegue haya escrito el SHA nuevo.
 

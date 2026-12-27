@@ -12,7 +12,7 @@ const NEW = 'b'.repeat(40);
 const DEPLOYED_AT = new Date('2026-12-27T12:40:00Z');
 const githubCommit = {
   sha: NEW,
-  author: { login: 'limonro' },
+  author: { login: 'crm107-ua' },
   commit: { message: 'Mejora el clima\n\nAhora llueve.', author: { name: 'Otro' } },
   files: [
     { filename: 'Runtime/Clima.cs', patch: '+lluvia' },
@@ -22,8 +22,15 @@ const githubCommit = {
 };
 const ok = (body) => ({ ok: true, json: async () => body });
 const answer = (content) => ok({ choices: [{ message: { content } }] });
+const REVIEW = {
+  novedades: 'Ahora llueve en el pueblo.',
+  arquitectura: { nota: 8, motivo: 'Bien separado.' },
+  funcionalidad: { nota: 7, motivo: 'Cumple.' },
+  mejora: 'Reduce el acoplamiento.',
+};
+const version = { ok: true, text: async () => 'x:\n  visionOSBundleVersion: 1.0\n  bundleVersion: 0.11.3\n' };
 
-function setup({ failWrite = false, failAi = false } = {}) {
+function setup({ failWrite = false, failAi = false, failVersion = false } = {}) {
   const files = new Map([['/deploy', NEW], ['/state', JSON.stringify({ lastAnnouncedSha: OLD })]]);
   const sent = [];
   const urls = [];
@@ -47,7 +54,8 @@ function setup({ failWrite = false, failAi = false } = {}) {
     fetchImpl: async (url) => {
       urls.push(url);
       if (url.includes('api.github.com')) return ok(githubCommit);
-      return failAi ? { ok: false, status: 500 } : answer('Ahora llueve en el pueblo.');
+      if (url.includes('raw.githubusercontent.com')) return failVersion ? { ok: false, status: 404 } : version;
+      return failAi ? { ok: false, status: 500 } : answer(JSON.stringify(REVIEW));
     },
     logger: { log() {}, error: (line) => errors.push(line) },
   });
@@ -55,7 +63,7 @@ function setup({ failWrite = false, failAi = false } = {}) {
 }
 
 (async () => {
-  // One commit, plain text, real deployment time, no files or scores.
+  // One commit: version, news, scores, improvement, display name and real deployment time.
   let t = setup();
   await t.watcher.tick();
   await t.watcher.tick();
@@ -63,9 +71,17 @@ function setup({ failWrite = false, failAi = false } = {}) {
   assert.equal(t.sent.length, 1);
   assert.deepEqual(t.sent[0].allowedMentions, { parse: [] });
   const [embed] = t.sent[0].embeds;
-  assert.match(embed.description, /^Ahora llueve en el pueblo\.\n\nPor \*\*limonro\*\* · 27\/12\/26, 13:40/);
+  assert.equal(embed.title, '🚀 Trollers Town · versión 0.11.3');
+  assert.equal(embed.description, [
+    'Ahora llueve en el pueblo.',
+    '',
+    '**🏗️ Arquitectura: 8/10.** Bien separado.',
+    '**🎮 Funcionalidad: 7/10.** Cumple.',
+    '**💡 A mejorar:** Reduce el acoplamiento.',
+    '',
+    `Por **Cheroky** · 27/12/26, 13:40 · [Ver cambios](https://github.com/crm107-ua/trollers-town/commit/${NEW})`,
+  ].join('\n'));
   assert.equal(embed.fields, undefined);
-  assert.doesNotMatch(embed.description, /Clima\.cs|Arquitectura|Rendimiento/);
   assert.equal(t.urls.filter((url) => url.includes('api.github.com')).length, 1);
   assert.equal(JSON.parse(t.files.get('/state')).lastAnnouncedSha, NEW);
 
@@ -83,21 +99,33 @@ function setup({ failWrite = false, failAi = false } = {}) {
   assert.equal(t.sent.length, 1);
 
   // Without the model, the commit title is published.
-  t = setup({ failAi: true });
+  t = setup({ failAi: true, failVersion: true });
   await t.watcher.tick();
-  assert.match(t.sent[0].embeds[0].description, /^Mejora el clima\n/);
+  assert.match(t.sent[0].embeds[0].description, /^Mejora el clima\n\nPor /);
+  assert.equal(t.sent[0].embeds[0].title, '🚀 Nueva versión de Trollers Town');
 
-  // Evidence: docs first, no binaries. The author is not sent to the model.
-  const commit = await fetchDeployedCommit({ deployedSha: NEW, fetchImpl: async () => ok(githubCommit) });
-  assert.ok(commit.changes.startsWith('docs/CLIMA.md'));
+  // Evidence: no binaries, small files whole, large ones cut. The author is not sent to the model.
+  const files = [...githubCommit.files, { filename: 'Grande.cs', patch: 'x'.repeat(200_000) }];
+  const commit = await fetchDeployedCommit({
+    deployedSha: NEW,
+    fetchImpl: async (url) => (url.includes('raw.') ? version : ok({ ...githubCommit, files })),
+  });
+  assert.match(commit.changes, /\+lluvia/);
+  assert.match(commit.changes, /recortado por longitud/);
+  assert.ok(commit.changes.length < 61_000);
   assert.doesNotMatch(commit.changes, /Web\.zip/);
   let request = '';
-  const long = await describeCommit({
-    apiKey: 'k', commit, fetchImpl: async (_url, options) => { request = options.body; return answer('Frase corta. '.repeat(100)); },
+  const ask = (content) => describeCommit({
+    apiKey: 'k', commit, fetchImpl: async (_url, options) => { request = options.body; return answer(content); },
   });
-  assert.doesNotMatch(request, /limonro/);
+  const long = await ask(JSON.stringify({ ...REVIEW, novedades: 'Frase corta. '.repeat(100) }));
+  assert.doesNotMatch(request, /crm107-ua|Cheroky/);
   assert.ok(long.text.length <= 400 && long.text.endsWith('.'));
-  assert.ok(buildDeploymentEmbed({ commit, text: long.text, deployedAt: DEPLOYED_AT }).description.length < 4096);
+
+  // Missing or invalid scores are left out, never made up; bad JSON uses the title.
+  const partial = await ask(JSON.stringify({ novedades: 'Hola.', arquitectura: { nota: null }, funcionalidad: { nota: 42 } }));
+  assert.match(buildDeploymentEmbed({ commit, review: partial, deployedAt: DEPLOYED_AT }).description, /^Hola\.\n\nPor /);
+  assert.equal((await ask('sin json')).text, 'Mejora el clima');
 
   console.log('trollers-town deployment notifier tests: ok');
 })().catch((error) => { console.error(error); process.exit(1); });

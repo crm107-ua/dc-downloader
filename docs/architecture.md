@@ -136,7 +136,7 @@ El error interno genérico de `index.js` también se explica cuando la respuesta
 
 ## Avisos de despliegue de Trollers Town
 
-`services/trollersTownDeployments.js` observa el SHA que deja el script de despliegue en el VPS. Cuando cambia, consulta ese commit en GitHub, pide a OpenRouter que cuente la novedad en lenguaje natural y envía un embed breve al canal configurado. Si OpenRouter falla, usa el título del commit. El archivo de estado vive fuera del repositorio para impedir duplicados. Un fallo de GitHub, OpenRouter o Discord se registra y se reintenta en el siguiente ciclo, sin afectar a la cola de descargas.
+`services/trollersTownDeployments.js` observa el SHA que deja el script de despliegue en el VPS. Cuando cambia, consulta ese commit en GitHub, lee la versión del juego y pide a OpenRouter las novedades, una nota de arquitectura y otra de funcionalidad y una mejora. Con eso envía un embed breve al canal configurado. Si OpenRouter falla, usa el título del commit. El archivo de estado vive fuera del repositorio para impedir duplicados. Un fallo de GitHub, OpenRouter o Discord se registra y se reintenta en el siguiente ciclo, sin afectar a la cola de descargas.
 
 ## Publicaciones programadas
 
