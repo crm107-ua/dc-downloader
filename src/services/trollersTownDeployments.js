@@ -18,6 +18,7 @@ const MAX_CHANGES = 5;
 const VERSION_FILE = 'Trollers Town/ProjectSettings/ProjectSettings.asset';
 /** GitHub login (lowercase) → name shown in Discord. */
 const AUTHOR_NAMES = { 'crm107-ua': 'Cheroky' };
+const CODE_RE = /\.(cs|js|mjs|ts|go|shader)$/i;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
 function cleanText(value, max = 180) {
@@ -101,6 +102,7 @@ async function fetchDeployedCommit({ repository = DEFAULT_REPOSITORY, deployedSh
     version: await fetchVersion({ repository, sha, fetchImpl }),
     url: `https://github.com/${repository}/commit/${sha}`,
     changes: changesEvidence(data?.files),
+    hasCode: (Array.isArray(data?.files) ? data.files : []).some((file) => file?.patch && CODE_RE.test(file.filename || '')),
   };
 }
 
@@ -188,7 +190,8 @@ async function askModel({ apiKey, model, messages, fetchImpl }) {
 /** Plain-language news and a short code review, checked once; falls back to the commit title. */
 async function describeCommit({ apiKey, model = DEFAULT_MODEL, commit, fetchImpl = globalThis.fetch } = {}) {
   const fallback = { text: commit.title, fallback: true };
-  if (!apiKey) return fallback;
+  // Only binaries or data: there is nothing to read, so the title says it all.
+  if (!apiKey || !commit.changes) return fallback;
   const messages = [
     { role: 'system', content: REVIEW_RULES },
     { role: 'user', content: `Mensaje del cambio:\n${commit.message}\n\nCambios:\n${commit.changes || '(sin detalle)'}` },
@@ -202,7 +205,9 @@ async function describeCommit({ apiKey, model = DEFAULT_MODEL, commit, fetchImpl
     fetchImpl,
     messages: [...messages, { role: 'assistant', content: draft.content }, { role: 'user', content: VERIFY_RULES }],
   });
-  return { ...(checked || draft).review, checked: Boolean(checked), fallback: false };
+  const review = { ...(checked || draft).review, checked: Boolean(checked), fallback: false };
+  // Documentation alone cannot be scored as code.
+  return commit.hasCode ? review : { ...review, architecture: null, functionality: null, improvement: '' };
 }
 
 function buildDeploymentEmbed({ commit, review, deployedAt }) {

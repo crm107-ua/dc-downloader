@@ -11,7 +11,7 @@ Cuando aparece un SHA nuevo, consulta solo ese commit de `crm107-ua/trollers-tow
 
 Los nombres que se muestran en lugar del usuario de GitHub están en `AUTHOR_NAMES` (`src/services/trollersTownDeployments.js`).
 
-El texto y las notas los redacta OpenRouter con el mismo modelo económico del explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Recibe el mensaje del commit y hasta 60.000 caracteres de sus cambios de código y documentación, sin el autor. En una segunda pasada comprueba su propio texto contra el código y corrige lo que no se sostiene. Las notas son orientativas: el modelo lee el código, no lo ejecuta. Si no da una nota válida, se omite. Si no responde, se publica el título del commit.
+El texto y las notas los redacta OpenRouter con el mismo modelo económico del explicador de errores, `deepseek/deepseek-v4.1-flash-1214`. Recibe el mensaje del commit y hasta 60.000 caracteres de sus cambios de código y documentación, sin el autor. En una segunda pasada comprueba su propio texto contra el código y corrige lo que no se sostiene. Las notas son orientativas: el modelo lee el código, no lo ejecuta. Si no da una nota válida, se omite. Tampoco hay notas ni mejora si el commit no cambia código; si solo lleva binarios, se publica el título. Si no responde, se publica el título del commit.
 
 El estado anti-duplicados se guarda fuera del repositorio en `~/.dc-downloader/trollers-town-deploy-notification.json`. La primera lectura se fija de forma silenciosa. Los siguientes cambios solo se anuncian después de que el script de despliegue haya escrito el SHA nuevo.
 

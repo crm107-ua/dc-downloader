@@ -131,6 +131,20 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   assert.match(buildDeploymentEmbed({ commit, review: partial, deployedAt: DEPLOYED_AT }).description, /^Hola\.\n\nCheroky · /);
   assert.equal((await ask('sin json')).text, 'Mejora el clima');
 
+  // Binaries only: the title, without asking the model. Documentation only: no scores.
+  const only = (list) => fetchDeployedCommit({
+    deployedSha: NEW,
+    fetchImpl: async (url) => (url.includes('raw.') ? version : ok({ ...githubCommit, files: list })),
+  });
+  const binary = await describeCommit({ apiKey: 'k', commit: await only([githubCommit.files[1]]), fetchImpl: assert.fail });
+  assert.deepEqual(binary, { text: 'Mejora el clima', fallback: true });
+  const docs = await describeCommit({
+    apiKey: 'k', commit: await only([githubCommit.files[2]]), fetchImpl: async () => answer(JSON.stringify(REVIEW)),
+  });
+  assert.equal(docs.text, REVIEW.resumen);
+  assert.equal(docs.architecture, null);
+  assert.equal(docs.improvement, '');
+
   // The checked answer wins; if the check fails, the draft is published.
   const twoPasses = (second) => {
     let calls = 0;
