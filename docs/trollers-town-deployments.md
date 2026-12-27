@@ -5,8 +5,8 @@
 Cuando aparece un SHA nuevo, consulta solo ese commit de `crm107-ua/trollers-town` y publica un embed breve en el canal de Actualizaciones:
 
 - la versión del juego (`bundleVersion` de `ProjectSettings.asset` en ese commit), que solo cambia cuando se sube en Unity;
-- las novedades en lenguaje natural;
-- una nota de arquitectura y otra de funcionalidad, con su motivo, y una sugerencia de mejora;
+- la novedad principal en una frase;
+- una nota de arquitectura, otra de funcionalidad y una mejora en pocas palabras;
 - el autor, la hora del despliegue (la de modificación de `deployed.commit`) y un enlace a los cambios.
 
 Los nombres que se muestran en lugar del usuario de GitHub están en `AUTHOR_NAMES` (`src/services/trollersTownDeployments.js`).

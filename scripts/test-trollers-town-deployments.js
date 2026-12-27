@@ -24,8 +24,8 @@ const ok = (body) => ({ ok: true, json: async () => body });
 const answer = (content) => ok({ choices: [{ message: { content } }] });
 const REVIEW = {
   novedades: 'Ahora llueve en el pueblo.',
-  arquitectura: { nota: 8, motivo: 'Bien separado.' },
-  funcionalidad: { nota: 7, motivo: 'Cumple.' },
+  arquitectura: 8,
+  funcionalidad: 7,
   mejora: 'Reduce el acoplamiento.',
 };
 const version = { ok: true, text: async () => 'x:\n  visionOSBundleVersion: 1.0\n  bundleVersion: 0.11.3\n' };
@@ -71,15 +71,12 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   assert.equal(t.sent.length, 1);
   assert.deepEqual(t.sent[0].allowedMentions, { parse: [] });
   const [embed] = t.sent[0].embeds;
-  assert.equal(embed.title, '🚀 Trollers Town · versión 0.11.3');
+  assert.equal(embed.title, '🚀 Trollers Town 0.11.3');
   assert.equal(embed.description, [
     'Ahora llueve en el pueblo.',
-    '',
-    '**🏗️ Arquitectura: 8/10.** Bien separado.',
-    '**🎮 Funcionalidad: 7/10.** Cumple.',
-    '**💡 A mejorar:** Reduce el acoplamiento.',
-    '',
-    `Por **Cheroky** · 27/12/26, 13:40 · [Ver cambios](https://github.com/crm107-ua/trollers-town/commit/${NEW})`,
+    '🏗️ Arquitectura **8/10** · 🎮 Funcionalidad **7/10**',
+    '💡 Reduce el acoplamiento.',
+    `Cheroky · 27/12/26, 13:40 · [Ver cambios](https://github.com/crm107-ua/trollers-town/commit/${NEW})`,
   ].join('\n'));
   assert.equal(embed.fields, undefined);
   assert.equal(t.urls.filter((url) => url.includes('api.github.com')).length, 1);
@@ -101,7 +98,7 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   // Without the model, the commit title is published.
   t = setup({ failAi: true, failVersion: true });
   await t.watcher.tick();
-  assert.match(t.sent[0].embeds[0].description, /^Mejora el clima\n\nPor /);
+  assert.match(t.sent[0].embeds[0].description, /^Mejora el clima\nCheroky · /);
   assert.equal(t.sent[0].embeds[0].title, '🚀 Nueva versión de Trollers Town');
 
   // Evidence: no binaries, small files whole, large ones cut. The author is not sent to the model.
@@ -120,11 +117,11 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   });
   const long = await ask(JSON.stringify({ ...REVIEW, novedades: 'Frase corta. '.repeat(100) }));
   assert.doesNotMatch(request, /crm107-ua|Cheroky/);
-  assert.ok(long.text.length <= 400 && long.text.endsWith('.'));
+  assert.ok(long.text.length <= 160 && long.text.endsWith('.'));
 
   // Missing or invalid scores are left out, never made up; bad JSON uses the title.
-  const partial = await ask(JSON.stringify({ novedades: 'Hola.', arquitectura: { nota: null }, funcionalidad: { nota: 42 } }));
-  assert.match(buildDeploymentEmbed({ commit, review: partial, deployedAt: DEPLOYED_AT }).description, /^Hola\.\n\nPor /);
+  const partial = await ask(JSON.stringify({ novedades: 'Hola.', arquitectura: null, funcionalidad: 42 }));
+  assert.match(buildDeploymentEmbed({ commit, review: partial, deployedAt: DEPLOYED_AT }).description, /^Hola\.\nCheroky · /);
   assert.equal((await ask('sin json')).text, 'Mejora el clima');
 
   console.log('trollers-town deployment notifier tests: ok');
