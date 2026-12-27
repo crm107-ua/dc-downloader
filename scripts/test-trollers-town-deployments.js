@@ -4,7 +4,7 @@ const {
   buildDeploymentEmbed,
   createTrollersTownDeploymentWatcher,
   describeCommit,
-  fetchDeployedCommit,
+  fetchRelease,
 } = require('../src/services/trollersTownDeployments');
 
 const OLD = 'a'.repeat(40);
@@ -31,7 +31,9 @@ const REVIEW = {
 };
 const version = { ok: true, text: async () => 'x:\n  visionOSBundleVersion: 1.0\n  bundleVersion: 0.11.3\n' };
 
-function setup({ failWrite = false, failAi = false, failVersion = false } = {}) {
+const AHEAD = { status: 'ahead', commits: [githubCommit], files: githubCommit.files };
+
+function setup({ failWrite = false, failAi = false, failVersion = false, compare = AHEAD } = {}) {
   const files = new Map([['/deploy', NEW], ['/state', JSON.stringify({ lastAnnouncedSha: OLD })]]);
   const sent = [];
   const urls = [];
@@ -54,6 +56,7 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
     },
     fetchImpl: async (url) => {
       urls.push(url);
+      if (url.includes('/compare/')) return ok(compare);
       if (url.includes('api.github.com')) return ok(githubCommit);
       if (url.includes('raw.githubusercontent.com')) return failVersion ? { ok: false, status: 404 } : version;
       return failAi ? { ok: false, status: 500 } : answer(JSON.stringify(REVIEW));
@@ -89,6 +92,24 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   assert.equal(t.urls.filter((url) => url.includes('api.github.com')).length, 1);
   assert.equal(JSON.parse(t.files.get('/state')).lastAnnouncedSha, NEW);
 
+  // Several commits since the last notice are announced together, without merges.
+  const fix = {
+    sha: NEW, author: { login: 'limonro' }, commit: { message: 'Corrige el binario' }, parents: [{}],
+  };
+  const merge = { sha: NEW, author: { login: 'otro' }, commit: { message: 'Merge' }, parents: [{}, {}] };
+  t = setup({ failAi: true, compare: { ...AHEAD, commits: [githubCommit, merge, fix] } });
+  await t.watcher.tick();
+  assert.ok(t.urls[0].endsWith(`/compare/${OLD}...${NEW}`));
+  assert.ok(t.sent[0].embeds[0].description.startsWith(
+    'Cambios de esta versión:\n\n- Corrige el binario\n- Mejora el clima\n\nCheroky, limonro · ',
+  ));
+  assert.match(t.sent[0].embeds[0].description, new RegExp(`/compare/${OLD}\\.\\.\\.${NEW}`));
+
+  // A rollback or rewritten history falls back to the deployed commit.
+  t = setup({ failAi: true, compare: { status: 'diverged', commits: [fix, fix], files: [] } });
+  await t.watcher.tick();
+  assert.match(t.sent[0].embeds[0].description, /^Mejora el clima\n\nCheroky · /);
+
   // First run without state only records the SHA.
   t = setup();
   t.files.delete('/state');
@@ -110,7 +131,7 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
 
   // Evidence: no binaries, small files whole, large ones cut. The author is not sent to the model.
   const files = [...githubCommit.files, { filename: 'Grande.cs', patch: 'x'.repeat(200_000) }];
-  const commit = await fetchDeployedCommit({
+  const commit = await fetchRelease({
     deployedSha: NEW,
     fetchImpl: async (url) => (url.includes('raw.') ? version : ok({ ...githubCommit, files })),
   });
@@ -132,7 +153,7 @@ function setup({ failWrite = false, failAi = false, failVersion = false } = {}) 
   assert.equal((await ask('sin json')).text, 'Mejora el clima');
 
   // Binaries only: the title, without asking the model. Documentation only: no scores.
-  const only = (list) => fetchDeployedCommit({
+  const only = (list) => fetchRelease({
     deployedSha: NEW,
     fetchImpl: async (url) => (url.includes('raw.') ? version : ok({ ...githubCommit, files: list })),
   });

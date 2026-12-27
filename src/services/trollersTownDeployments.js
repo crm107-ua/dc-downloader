@@ -88,21 +88,49 @@ async function fetchVersion({ repository, sha, fetchImpl }) {
   }
 }
 
-async function fetchDeployedCommit({ repository = DEFAULT_REPOSITORY, deployedSha, fetchImpl = globalThis.fetch } = {}) {
+/** Commits after the last announced deployment, or null when the history does not follow it. */
+async function fetchRange({ repository, previousSha, sha, fetchImpl }) {
+  if (!previousSha) return null;
+  try {
+    const data = await requestJson(repositoryApiUrl(repository, `/compare/${previousSha}...${sha}`), { fetchImpl });
+    // A rollback or a rewritten history is not "ahead": then only the deployed commit counts.
+    if (data?.status !== 'ahead' || !data.commits?.length) return null;
+    return { commits: data.commits, files: data.files };
+  } catch {
+    return null;
+  }
+}
+
+/** Everything a deployment brings: from the last announced one (excluded) to the deployed commit. */
+async function fetchRelease({ repository = DEFAULT_REPOSITORY, previousSha, deployedSha, fetchImpl = globalThis.fetch } = {}) {
   const sha = normalizeSha(deployedSha);
   if (!sha) throw new Error('SHA de despliegue inválido');
-  const data = await requestJson(repositoryApiUrl(repository, `/commits/${sha}`), { fetchImpl });
-  const message = String(data?.commit?.message || '').trim();
-  const author = cleanText(data?.author?.login || data?.commit?.author?.name || 'Autor desconocido', 80);
+  const previous = normalizeSha(previousSha);
+  let range = await fetchRange({ repository, previousSha: previous, sha, fetchImpl });
+  if (!range) {
+    const data = await requestJson(repositoryApiUrl(repository, `/commits/${sha}`), { fetchImpl });
+    range = { commits: [data], files: data?.files };
+  }
+  const files = Array.isArray(range.files) ? range.files : [];
+  // Merge commits only repeat what the others already say.
+  const own = range.commits.filter((commit) => (commit?.parents?.length || 0) < 2);
+  const commits = own.length ? own : range.commits;
+  const messages = commits.map((commit) => String(commit?.commit?.message || '').trim() || 'Cambio sin título');
+  const authors = commits.map((commit) => {
+    const name = cleanText(commit?.author?.login || commit?.commit?.author?.name || 'Autor desconocido', 80);
+    return AUTHOR_NAMES[name.toLowerCase()] || name;
+  });
   return {
     sha,
-    title: cleanText(message.split('\n')[0] || 'Cambio sin título', 200),
-    message: message.slice(0, 2_000),
-    author: AUTHOR_NAMES[author.toLowerCase()] || author,
+    titles: messages.map((message) => cleanText(message.split('\n')[0], 200)),
+    message: messages.map((message) => `- ${message.slice(0, 1_000)}`).join('\n').slice(0, 8_000),
+    author: [...new Set(authors)].slice(0, 8).join(', '),
     version: await fetchVersion({ repository, sha, fetchImpl }),
-    url: `https://github.com/${repository}/commit/${sha}`,
-    changes: changesEvidence(data?.files),
-    hasCode: (Array.isArray(data?.files) ? data.files : []).some((file) => file?.patch && CODE_RE.test(file.filename || '')),
+    url: range.commits.length > 1
+      ? `https://github.com/${repository}/compare/${previous}...${sha}`
+      : `https://github.com/${repository}/commit/${sha}`,
+    changes: changesEvidence(files),
+    hasCode: files.some((file) => file?.patch && CODE_RE.test(file.filename || '')),
   };
 }
 
@@ -144,11 +172,12 @@ function parseReview(content) {
 
 const REVIEW_RULES = [
   'Presentas en Discord cada versión del videojuego Trollers Town y revisas su código.',
+  'Una versión puede reunir varios commits: explícala en conjunto, sin ir commit por commit.',
   'Responde solo con JSON válido y esta forma: {"resumen":"","cambios":[""],"arquitectura":{"nota":0,"motivo":""},"funcionalidad":{"nota":0,"motivo":""},"mejora":""}.',
   'Escribe en español claro y natural, sin Markdown, sin emojis y sin nombres de ficheros, clases o variables. A la clase Friday llámala «el código principal».',
   'No menciones compilaciones, WebGL ni el servidor Linux: se actualizan en todas las versiones.',
   'resumen: una o dos frases, 40 palabras como máximo, que expliquen qué se ha hecho y para qué sirve en el juego.',
-  'cambios: de tres a cinco cambios distintos, de 20 palabras como máximo cada uno. Menos si el commit es pequeño. No repitas el resumen. Primero lo que se nota al jugar y después lo interno. Pruebas y documentación solo si no hay nada más.',
+  'cambios: de tres a cinco cambios distintos, de 20 palabras como máximo cada uno. Menos si la versión es pequeña. No repitas el resumen. Primero lo que se nota al jugar y después lo interno. Pruebas y documentación solo si no hay nada más.',
   'Cada cambio debe estar en las líneas añadidas o modificadas (las que empiezan por + o -). Las demás líneas son contexto que ya existía: no las cuentes como novedad.',
   'Di con precisión qué hace cada cambio. Si no estás seguro de algo, no lo pongas. No presentes herramientas de depuración o de desarrollo como novedades para el jugador.',
   'arquitectura: nota entera de 0 a 10 sobre cómo está organizado el código (responsabilidades, acoplamiento, claridad).',
@@ -187,14 +216,18 @@ async function askModel({ apiKey, model, messages, fetchImpl }) {
   }
 }
 
-/** Plain-language news and a short code review, checked once; falls back to the commit title. */
+/** Plain-language news and a short code review, checked once; falls back to the commit titles. */
 async function describeCommit({ apiKey, model = DEFAULT_MODEL, commit, fetchImpl = globalThis.fetch } = {}) {
-  const fallback = { text: commit.title, fallback: true };
+  // Newest first, like the summary would.
+  const titles = [...commit.titles].reverse();
+  const fallback = titles.length > 1
+    ? { text: 'Cambios de esta versión:', highlights: titles.slice(0, MAX_CHANGES), fallback: true }
+    : { text: titles[0], fallback: true };
   // Only binaries or data: there is nothing to read, so the title says it all.
   if (!apiKey || !commit.changes) return fallback;
   const messages = [
     { role: 'system', content: REVIEW_RULES },
-    { role: 'user', content: `Mensaje del cambio:\n${commit.message}\n\nCambios:\n${commit.changes || '(sin detalle)'}` },
+    { role: 'user', content: `Mensajes de los commits:\n${commit.message}\n\nCambios:\n${commit.changes || '(sin detalle)'}` },
   ];
   const draft = await askModel({ apiKey, model, messages, fetchImpl });
   if (!draft) return fallback;
@@ -288,7 +321,7 @@ function createTrollersTownDeploymentWatcher({ client, config = {}, fetchImpl = 
       }
       if (previous === deployedSha) return;
 
-      const commit = await fetchDeployedCommit({ repository: settings.repository, deployedSha, fetchImpl });
+      const commit = await fetchRelease({ repository: settings.repository, previousSha: previous, deployedSha, fetchImpl });
       const review = await describeCommit({ apiKey: settings.apiKey, model: settings.model, commit, fetchImpl });
       const embed = buildDeploymentEmbed({ commit, review, deployedAt });
       const channel = await client.channels.fetch(settings.channelId);
@@ -328,7 +361,7 @@ module.exports = {
   DEFAULT_MODEL,
   DEFAULT_REPOSITORY,
   DEFAULT_CHANNEL_ID,
-  fetchDeployedCommit,
+  fetchRelease,
   describeCommit,
   buildDeploymentEmbed,
   createTrollersTownDeploymentWatcher,
